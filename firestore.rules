@@ -1,0 +1,478 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Primitive Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedGoogleUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isParentAppOwner(appId) {
+      return isVerifiedGoogleUser() &&
+        exists(/databases/$(database)/documents/apps/$(appId)) &&
+        get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid;
+    }
+    function isParentAppPublishedOrOwner(appId) {
+      return exists(/databases/$(database)/documents/apps/$(appId)) && (
+        get(/databases/$(database)/documents/apps/$(appId)).data.status == 'published' ||
+        (isSignedIn() && get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid)
+      );
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL', 'role',
+          'studioName', 'website', 'supportEmail', 'isGuest',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'role',
+          'studioName', 'website', 'supportEmail', 'isGuest',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() <= 160 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.role in ['visitor', 'developer'] &&
+        data.studioName is string && data.studioName.size() <= 80 &&
+        data.website is string && data.website.size() <= 300 &&
+        data.supportEmail is string && data.supportEmail.size() <= 160 &&
+        data.isGuest is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApp(data) {
+      return data.keys().hasAll([
+          'appId', 'developerId', 'developerName', 'packageName', 'appName',
+          'shortDescription', 'fullDescription', 'category', 'contentRating',
+          'distributionTrack', 'distributionRegions', 'releaseNotes',
+          'apkFileName', 'apkSizeBytes', 'apkDownloadUrl', 'apkSha256',
+          'versionName', 'versionCode', 'minSdk', 'targetSdk',
+          'supportedAbis', 'permissions', 'iconDataUrl', 'screenshotCount',
+          'installCount', 'ratingSum', 'ratingCount', 'isKidsFriendly',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appId', 'developerId', 'developerName', 'packageName', 'appName',
+          'shortDescription', 'fullDescription', 'category', 'contentRating',
+          'distributionTrack', 'distributionRegions', 'releaseNotes',
+          'apkFileName', 'apkSizeBytes', 'apkDownloadUrl', 'apkSha256',
+          'versionName', 'versionCode', 'minSdk', 'targetSdk',
+          'supportedAbis', 'permissions', 'iconDataUrl', 'screenshotCount',
+          'installCount', 'ratingSum', 'ratingCount', 'isKidsFriendly',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.appId) &&
+        isValidId(data.developerId) &&
+        data.developerName is string && data.developerName.size() >= 1 && data.developerName.size() <= 80 &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+          data.packageName.matches('^[a-zA-Z0-9._\\-]+$') &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 100 &&
+        data.shortDescription is string && data.shortDescription.size() <= 200 &&
+        data.fullDescription is string && data.fullDescription.size() <= 4000 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+        data.contentRating in ['Everyone', 'Everyone 10+', 'Teen', 'Mature 17+'] &&
+        data.distributionTrack in ['Production', 'Open Beta', 'Alpha', 'Internal'] &&
+        data.distributionRegions is string && data.distributionRegions.size() <= 200 &&
+        data.releaseNotes is string && data.releaseNotes.size() <= 1500 &&
+        data.apkFileName is string && data.apkFileName.size() <= 200 &&
+        data.apkSizeBytes is int && data.apkSizeBytes >= 0 && data.apkSizeBytes <= 5368709120 &&
+        data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500 &&
+        data.apkSha256 is string && data.apkSha256.size() <= 80 &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 2147483647 &&
+        data.minSdk is int && data.minSdk >= 1 && data.minSdk <= 100 &&
+        data.targetSdk is int && data.targetSdk >= 1 && data.targetSdk <= 100 &&
+        data.supportedAbis is list && data.supportedAbis.size() <= 10 &&
+          (data.supportedAbis.size() == 0 || data.supportedAbis[0] is string) &&
+        data.permissions is list && data.permissions.size() <= 40 &&
+          (data.permissions.size() == 0 || data.permissions[0] is string) &&
+        data.iconDataUrl is string && data.iconDataUrl.size() <= 140000 &&
+        data.screenshotCount is int && data.screenshotCount >= 0 && data.screenshotCount <= 12 &&
+        data.installCount is int && data.installCount >= 0 &&
+        data.ratingSum is int && data.ratingSum >= 0 &&
+        data.ratingCount is int && data.ratingCount >= 0 &&
+        data.isKidsFriendly is bool &&
+        data.status in ['published', 'draft'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScreenshot(data) {
+      return data.keys().hasAll([
+          'screenshotId', 'appId', 'developerId', 'imageDataUrl',
+          'caption', 'orderIndex', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'screenshotId', 'appId', 'developerId', 'imageDataUrl',
+          'caption', 'orderIndex', 'createdAt'
+        ]) &&
+        isValidId(data.screenshotId) &&
+        isValidId(data.appId) &&
+        isValidId(data.developerId) &&
+        data.imageDataUrl is string && data.imageDataUrl.size() >= 1 && data.imageDataUrl.size() <= 240000 &&
+        data.caption is string && data.caption.size() <= 120 &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 50 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVersion(data) {
+      return data.keys().hasAll([
+          'versionId', 'appId', 'developerId', 'versionName', 'versionCode',
+          'apkFileName', 'apkSizeBytes', 'apkSha256', 'apkDownloadUrl',
+          'distributionTrack', 'releaseNotes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'versionId', 'appId', 'developerId', 'versionName', 'versionCode',
+          'apkFileName', 'apkSizeBytes', 'apkSha256', 'apkDownloadUrl',
+          'distributionTrack', 'releaseNotes', 'createdAt'
+        ]) &&
+        isValidId(data.versionId) &&
+        isValidId(data.appId) &&
+        isValidId(data.developerId) &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 2147483647 &&
+        data.apkFileName is string && data.apkFileName.size() <= 200 &&
+        data.apkSizeBytes is int && data.apkSizeBytes >= 0 && data.apkSizeBytes <= 5368709120 &&
+        data.apkSha256 is string && data.apkSha256.size() <= 80 &&
+        data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500 &&
+        data.distributionTrack in ['Production', 'Open Beta', 'Alpha', 'Internal'] &&
+        data.releaseNotes is string && data.releaseNotes.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'appId', 'userId', 'userName', 'rating', 'comment',
+          'developerReply', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appId', 'userId', 'userName', 'rating', 'comment',
+          'developerReply', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.appId) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.developerReply is string && data.developerReply.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInstall(data) {
+      return data.keys().hasAll([
+          'appId', 'userId', 'appName', 'packageName',
+          'installedVersionCode', 'installedVersionName',
+          'installedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appId', 'userId', 'appName', 'packageName',
+          'installedVersionCode', 'installedVersionName',
+          'installedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.appId) &&
+        isValidId(data.userId) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 100 &&
+        data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+        data.installedVersionCode is int && data.installedVersionCode >= 1 &&
+        data.installedVersionName is string && data.installedVersionName.size() >= 1 && data.installedVersionName.size() <= 40 &&
+        data.installedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWishlist(data) {
+      return data.keys().hasAll(['appId', 'userId', 'addedAt']) &&
+        data.keys().hasOnly(['appId', 'userId', 'addedAt']) &&
+        isValidId(data.appId) &&
+        isValidId(data.userId) &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidInstallEvent(data) {
+      return data.keys().hasAll([
+          'eventId', 'appId', 'userId', 'kind', 'dayKey', 'versionCode', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'eventId', 'appId', 'userId', 'kind', 'dayKey', 'versionCode', 'createdAt'
+        ]) &&
+        isValidId(data.eventId) &&
+        isValidId(data.appId) &&
+        isValidId(data.userId) &&
+        data.kind in ['install', 'update'] &&
+        data.dayKey is string && data.dayKey.size() == 10 &&
+          data.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.versionCode is int && data.versionCode >= 1 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---- Users (PII strictly isolated to owner) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'visitor' || isVerifiedGoogleUser());
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'visitor' || isVerifiedGoogleUser()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'role', 'studioName',
+          'website', 'supportEmail', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // User's Installed Apps (tracks versions for real-time auto-update)
+      match /installs/{appId} {
+        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(appId) &&
+          isOwner(userId) &&
+          isValidInstall(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().appId == appId &&
+          incoming().installedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isParentAppPublishedOrOwner(appId);
+        allow update: if isValidId(userId) &&
+          isValidId(appId) &&
+          isOwner(userId) &&
+          isValidInstall(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().appId == existing().appId &&
+          incoming().installedAt == existing().installedAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'appName', 'packageName', 'installedVersionCode',
+            'installedVersionName', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+      }
+
+      // User's Saved Wishlist
+      match /wishlist/{appId} {
+        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(appId) &&
+          isOwner(userId) &&
+          isValidWishlist(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().appId == appId &&
+          incoming().addedAt == request.time &&
+          isParentAppPublishedOrOwner(appId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+      }
+    }
+
+    // ---- Published Apps Catalog ----
+    match /apps/{appId} {
+      allow get: if isValidId(appId) && (
+        resource == null ||
+        existing().status == 'published' ||
+        (isSignedIn() && existing().developerId == request.auth.uid)
+      );
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().developerId == request.auth.uid);
+
+      allow create: if isVerifiedGoogleUser() &&
+        isValidId(appId) &&
+        isValidApp(incoming()) &&
+        incoming().appId == appId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().installCount == 0 &&
+        incoming().ratingSum == 0 &&
+        incoming().ratingCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(appId) &&
+        isValidApp(incoming()) &&
+        incoming().appId == existing().appId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt && (
+          // Tier 1: Owner Developer editing metadata or pushing a new APK version
+          (
+            isVerifiedGoogleUser() &&
+            existing().developerId == request.auth.uid &&
+            incoming().updatedAt == request.time &&
+            incoming().installCount == existing().installCount &&
+            incoming().ratingSum == existing().ratingSum &&
+            incoming().ratingCount == existing().ratingCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'developerName', 'packageName', 'appName', 'shortDescription',
+              'fullDescription', 'category', 'contentRating', 'distributionTrack',
+              'distributionRegions', 'releaseNotes', 'apkFileName', 'apkSizeBytes',
+              'apkDownloadUrl', 'apkSha256', 'versionName', 'versionCode',
+              'minSdk', 'targetSdk', 'supportedAbis', 'permissions', 'iconDataUrl',
+              'screenshotCount', 'isKidsFriendly', 'status', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2a: Visitor Install action (+1 install count only)
+          (
+            existing().status == 'published' &&
+            incoming().installCount == existing().installCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['installCount'])
+          ) ||
+          // Tier 2b: Visitor Rating aggregate adjustment
+          (
+            existing().status == 'published' &&
+            incoming().ratingCount >= 0 &&
+            incoming().ratingCount <= existing().ratingCount + 1 &&
+            incoming().ratingCount >= existing().ratingCount - 1 &&
+            incoming().ratingSum >= 0 &&
+            incoming().ratingSum <= existing().ratingSum + 5 &&
+            incoming().ratingSum >= existing().ratingSum - 5 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ratingSum', 'ratingCount'])
+          )
+        );
+
+      allow delete: if isVerifiedGoogleUser() &&
+        isValidId(appId) &&
+        existing().developerId == request.auth.uid;
+
+      // Subcollection: Screenshots
+      match /screenshots/{screenshotId} {
+        allow get: if isValidId(appId) && isValidId(screenshotId) &&
+          isParentAppPublishedOrOwner(appId);
+        allow list: if isParentAppPublishedOrOwner(appId);
+        allow create: if isValidId(appId) &&
+          isValidId(screenshotId) &&
+          isValidScreenshot(incoming()) &&
+          incoming().appId == appId &&
+          incoming().screenshotId == screenshotId &&
+          incoming().developerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isParentAppOwner(appId);
+        allow update: if isValidId(appId) &&
+          isValidId(screenshotId) &&
+          isValidScreenshot(incoming()) &&
+          incoming().appId == existing().appId &&
+          incoming().screenshotId == existing().screenshotId &&
+          incoming().developerId == existing().developerId &&
+          incoming().createdAt == existing().createdAt &&
+          isParentAppOwner(appId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'orderIndex']);
+        allow delete: if isValidId(appId) &&
+          isValidId(screenshotId) &&
+          isParentAppOwner(appId);
+      }
+
+      // Subcollection: Immutable Version History
+      match /versions/{versionId} {
+        allow get: if isValidId(appId) && isValidId(versionId) &&
+          isParentAppPublishedOrOwner(appId);
+        allow list: if isParentAppPublishedOrOwner(appId);
+        allow create: if isValidId(appId) &&
+          isValidId(versionId) &&
+          isValidVersion(incoming()) &&
+          incoming().appId == appId &&
+          incoming().versionId == versionId &&
+          incoming().developerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isParentAppOwner(appId);
+        allow update: if false;
+        allow delete: if isValidId(appId) &&
+          isValidId(versionId) &&
+          isParentAppOwner(appId);
+      }
+
+      // Subcollection: Visitor Reviews (1 doc per user, reviewId == userId)
+      match /reviews/{reviewId} {
+        allow get: if isValidId(appId) && isValidId(reviewId) &&
+          isParentAppPublishedOrOwner(appId);
+        allow list: if isParentAppPublishedOrOwner(appId);
+        allow create: if isSignedIn() &&
+          isValidId(appId) &&
+          isValidId(reviewId) &&
+          reviewId == request.auth.uid &&
+          isValidReview(incoming()) &&
+          incoming().appId == appId &&
+          incoming().userId == request.auth.uid &&
+          incoming().developerReply == '' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isParentAppPublishedOrOwner(appId);
+        allow update: if isSignedIn() &&
+          isValidId(appId) &&
+          isValidId(reviewId) &&
+          isValidReview(incoming()) &&
+          incoming().appId == existing().appId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Author updates rating/comment
+            (
+              existing().userId == request.auth.uid &&
+              incoming().developerReply == existing().developerReply &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'userName', 'rating', 'comment', 'updatedAt'
+              ])
+            ) ||
+            // App developer replies to review
+            (
+              isParentAppOwner(appId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'developerReply', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isSignedIn() &&
+          isValidId(appId) &&
+          isValidId(reviewId) && (
+            existing().userId == request.auth.uid ||
+            isParentAppOwner(appId)
+          );
+      }
+
+      // Subcollection: Install & Update Events (strictly readable by app owner for analytics)
+      match /installEvents/{eventId} {
+        allow get: if isValidId(appId) && isValidId(eventId) && isParentAppOwner(appId);
+        allow list: if isParentAppOwner(appId);
+        allow create: if isSignedIn() &&
+          isValidId(appId) &&
+          isValidId(eventId) &&
+          isValidInstallEvent(incoming()) &&
+          incoming().appId == appId &&
+          incoming().eventId == eventId &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isParentAppPublishedOrOwner(appId);
+        allow update: if false;
+        allow delete: if isValidId(appId) && isValidId(eventId) && isParentAppOwner(appId);
+      }
+    }
+  }
+}

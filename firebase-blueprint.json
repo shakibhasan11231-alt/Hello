@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and role preference for PlayNova visitors and developers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["visitor", "developer"] },
+        "studioName": { "type": "string", "maxLength": 80 },
+        "website": { "type": "string", "maxLength": 300 },
+        "supportEmail": { "type": "string", "maxLength": 160 },
+        "isGuest": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "photoURL", "role", "studioName", "website", "supportEmail", "isGuest", "createdAt", "updatedAt"]
+    },
+    "PublishedApp": {
+      "title": "PublishedApp",
+      "description": "Public catalog entry for a published Android application with APK metadata and release controls.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerName": { "type": "string", "maxLength": 80 },
+        "packageName": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._\\-]+$" },
+        "appName": { "type": "string", "maxLength": 100 },
+        "shortDescription": { "type": "string", "maxLength": 200 },
+        "fullDescription": { "type": "string", "maxLength": 4000 },
+        "category": { "type": "string", "maxLength": 50 },
+        "contentRating": { "type": "string", "enum": ["Everyone", "Everyone 10+", "Teen", "Mature 17+"] },
+        "distributionTrack": { "type": "string", "enum": ["Production", "Open Beta", "Alpha", "Internal"] },
+        "distributionRegions": { "type": "string", "maxLength": 200 },
+        "releaseNotes": { "type": "string", "maxLength": 1500 },
+        "apkFileName": { "type": "string", "maxLength": 200 },
+        "apkSizeBytes": { "type": "integer" },
+        "apkDownloadUrl": { "type": "string", "maxLength": 500 },
+        "apkSha256": { "type": "string", "maxLength": 80 },
+        "versionName": { "type": "string", "maxLength": 40 },
+        "versionCode": { "type": "integer" },
+        "minSdk": { "type": "integer" },
+        "targetSdk": { "type": "integer" },
+        "supportedAbis": { "type": "array", "description": "Up to 10 CPU ABIs detected from the APK." },
+        "permissions": { "type": "array", "description": "Up to 40 Android permissions detected from the APK." },
+        "iconDataUrl": { "type": "string", "maxLength": 140000 },
+        "screenshotCount": { "type": "integer" },
+        "installCount": { "type": "integer" },
+        "ratingSum": { "type": "integer" },
+        "ratingCount": { "type": "integer" },
+        "isKidsFriendly": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "appId", "developerId", "developerName", "packageName", "appName",
+        "shortDescription", "fullDescription", "category", "contentRating",
+        "distributionTrack", "distributionRegions", "releaseNotes",
+        "apkFileName", "apkSizeBytes", "apkDownloadUrl", "apkSha256",
+        "versionName", "versionCode", "minSdk", "targetSdk",
+        "supportedAbis", "permissions", "iconDataUrl", "screenshotCount",
+        "installCount", "ratingSum", "ratingCount", "isKidsFriendly",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "AppScreenshot": {
+      "title": "AppScreenshot",
+      "description": "Compressed screenshot uploaded from mobile gallery or desktop for an app listing.",
+      "type": "object",
+      "properties": {
+        "screenshotId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageDataUrl": { "type": "string", "maxLength": 240000 },
+        "caption": { "type": "string", "maxLength": 120 },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["screenshotId", "appId", "developerId", "imageDataUrl", "caption", "orderIndex", "createdAt"]
+    },
+    "AppVersion": {
+      "title": "AppVersion",
+      "description": "Immutable release history snapshot recorded each time a developer uploads or updates an APK.",
+      "type": "object",
+      "properties": {
+        "versionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionName": { "type": "string", "maxLength": 40 },
+        "versionCode": { "type": "integer" },
+        "apkFileName": { "type": "string", "maxLength": 200 },
+        "apkSizeBytes": { "type": "integer" },
+        "apkSha256": { "type": "string", "maxLength": 80 },
+        "apkDownloadUrl": { "type": "string", "maxLength": 500 },
+        "distributionTrack": { "type": "string", "enum": ["Production", "Open Beta", "Alpha", "Internal"] },
+        "releaseNotes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionId", "appId", "developerId", "versionName", "versionCode",
+        "apkFileName", "apkSizeBytes", "apkSha256", "apkDownloadUrl",
+        "distributionTrack", "releaseNotes", "createdAt"
+      ]
+    },
+    "AppReview": {
+      "title": "AppReview",
+      "description": "User rating and review for a published app with optional developer reply.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 80 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "maxLength": 1000 },
+        "developerReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "userId", "userName", "rating", "comment", "developerReply", "createdAt", "updatedAt"]
+    },
+    "InstalledApp": {
+      "title": "InstalledApp",
+      "description": "Tracks an installed app version for a specific user to enable real-time update detection.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appName": { "type": "string", "maxLength": 100 },
+        "packageName": { "type": "string", "maxLength": 160 },
+        "installedVersionCode": { "type": "integer" },
+        "installedVersionName": { "type": "string", "maxLength": 40 },
+        "installedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "userId", "appName", "packageName", "installedVersionCode", "installedVersionName", "installedAt", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Saved wishlist entry belonging to a specific user.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "userId", "addedAt"]
+    },
+    "InstallEvent": {
+      "title": "InstallEvent",
+      "description": "Real timestamped install or update event recorded for developer daily and weekly download analytics.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["install", "update"] },
+        "dayKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "versionCode": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "appId", "userId", "kind", "dayKey", "versionCode", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user account and developer studio profile."
+    },
+    "/apps/{appId}": {
+      "schema": { "$ref": "PublishedApp" },
+      "description": "Publicly browsable published apps and developer-owned drafts."
+    },
+    "/apps/{appId}/screenshots/{screenshotId}": {
+      "schema": { "$ref": "AppScreenshot" },
+      "description": "App screenshots uploaded from mobile gallery or desktop."
+    },
+    "/apps/{appId}/versions/{versionId}": {
+      "schema": { "$ref": "AppVersion" },
+      "description": "Immutable release version history for each app."
+    },
+    "/apps/{appId}/reviews/{reviewId}": {
+      "schema": { "$ref": "AppReview" },
+      "description": "Visitor reviews keyed by reviewer UID."
+    },
+    "/users/{userId}/installs/{appId}": {
+      "schema": { "$ref": "InstalledApp" },
+      "description": "User's installed apps for real-time automatic update checks."
+    },
+    "/users/{userId}/wishlist/{appId}": {
+      "schema": { "$ref": "WishlistItem" },
+      "description": "User's saved wishlist apps."
+    },
+    "/apps/{appId}/installEvents/{eventId}": {
+      "schema": { "$ref": "InstallEvent" },
+      "description": "Owner-readable real install and update timestamps powering developer trend charts."
+    }
+  }
+}
