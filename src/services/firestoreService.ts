@@ -111,15 +111,18 @@ export async function ensureUserProfile(
     if (snap.exists()) {
       return snap.data() as UserProfile;
     }
+    const resolvedRole: UserRole = defaults.role || 'visitor';
     const profile: UserProfile = {
       uid,
-      displayName: clampString(defaults.displayName || (defaults.isGuest ? 'Guest User' : 'User'), VALIDATION_LIMITS.DISPLAY_NAME_MAX),
+      displayName: clampString(defaults.displayName || 'Guest User', VALIDATION_LIMITS.DISPLAY_NAME_MAX),
       email: clampString(defaults.email || '', VALIDATION_LIMITS.EMAIL_MAX),
       photoURL: clampString(defaults.photoURL || '', VALIDATION_LIMITS.URL_MAX),
-      role: defaults.isGuest ? 'visitor' : (defaults.role || 'visitor'),
-      studioName: defaults.isGuest ? '' : clampString(defaults.displayName || '', VALIDATION_LIMITS.STUDIO_NAME_MAX),
+      role: resolvedRole,
+      studioName: resolvedRole === 'developer'
+        ? clampString(defaults.displayName || '', VALIDATION_LIMITS.STUDIO_NAME_MAX)
+        : '',
       website: '',
-      supportEmail: clampString(defaults.email || '', VALIDATION_LIMITS.EMAIL_MAX),
+      supportEmail: '',
       isGuest: defaults.isGuest,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -769,6 +772,32 @@ export async function rollbackAppToVersion(
     return nextVersionCode;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteUserAccountAndData(uid: string): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    // 1. Delete all apps owned by this user (and their subcollections)
+    const appsSnap = await getDocs(
+      query(collection(db, 'apps'), where('developerId', '==', uid), limit(60))
+    );
+    for (const appDoc of appsSnap.docs) {
+      await deletePublishedApp(appDoc.id);
+    }
+
+    // 2. Delete user's installed apps and wishlist items
+    const [installsSnap, wishlistSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users', uid, 'installs'), where('userId', '==', uid), limit(100))),
+      getDocs(query(collection(db, 'users', uid, 'wishlist'), where('userId', '==', uid), limit(100))),
+    ]);
+    const batch = writeBatch(db);
+    installsSnap.forEach((d) => batch.delete(d.ref));
+    wishlistSnap.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, 'users', uid));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

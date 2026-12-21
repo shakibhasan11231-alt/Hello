@@ -331,7 +331,7 @@ export function AppPublishEditor({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to save app.';
       if (msg.toLowerCase().includes('permission')) {
-        onError('Publishing requires a verified Google Developer account.');
+        onError('Publishing requires signing in with a registered Developer account.');
       } else {
         onError('Could not save app to the database. Please check fields and try again.');
       }

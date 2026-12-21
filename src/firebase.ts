@@ -1,12 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  createUserWithEmailAndPassword,
+  deleteUser,
+  EmailAuthProvider,
   getAuth,
-  GoogleAuthProvider,
+  reauthenticateWithCredential,
   setPersistence,
-  signInAnonymously,
-  signInWithPopup,
+  signInWithEmailAndPassword,
   signOut,
+  updateProfile as updateFirebaseProfile,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -17,10 +20,41 @@ export const auth = getAuth(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {
   // Browser storage may be restricted in sandboxed contexts; Firebase falls back safely
 });
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export { signInAnonymously, signInWithPopup, signOut };
+export {
+  createUserWithEmailAndPassword,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  signInWithEmailAndPassword,
+  signOut,
+  updateFirebaseProfile,
+};
+
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
+
+export const USERNAME_REGEX = /^[a-z0-9._-]{3,30}$/;
+
+export function normalizeUsername(raw: string): string {
+  return raw.trim().replace(/^@+/, '').toLowerCase();
+}
+
+export function isValidUsername(raw: string): boolean {
+  return USERNAME_REGEX.test(normalizeUsername(raw));
+}
+
+export function usernameToAuthEmail(raw: string): string {
+  return `${normalizeUsername(raw)}@users.playnova.app`;
+}
+
+export function authEmailToUsername(email: string | null | undefined): string {
+  if (!email) return '';
+  if (email.endsWith('@users.playnova.app')) {
+    return email.slice(0, -'@users.playnova.app'.length);
+  }
+  return email.split('@')[0] || email;
+}
 
 export enum OperationType {
   CREATE = 'create',

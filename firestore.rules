@@ -19,14 +19,14 @@ service cloud.firestore {
     function isSignedIn() {
       return request.auth != null;
     }
-    function isVerifiedGoogleUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isRegisteredUser() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
     function isParentAppOwner(appId) {
-      return isVerifiedGoogleUser() &&
+      return isRegisteredUser() &&
         exists(/databases/$(database)/documents/apps/$(appId)) &&
         get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid;
     }
@@ -237,19 +237,19 @@ service cloud.firestore {
         incoming().uid == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (incoming().role == 'visitor' || isVerifiedGoogleUser());
+        (incoming().role == 'visitor' || isRegisteredUser());
       allow update: if isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (incoming().role == 'visitor' || isVerifiedGoogleUser()) &&
+        (incoming().role == 'visitor' || isRegisteredUser()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'photoURL', 'role', 'studioName',
           'website', 'supportEmail', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isOwner(userId);
 
       // User's Installed Apps (tracks versions for real-time auto-update)
       match /installs/{appId} {
@@ -306,7 +306,7 @@ service cloud.firestore {
       allow list: if existing().status == 'published' ||
         (isSignedIn() && existing().developerId == request.auth.uid);
 
-      allow create: if isVerifiedGoogleUser() &&
+      allow create: if isRegisteredUser() &&
         isValidId(appId) &&
         isValidApp(incoming()) &&
         incoming().appId == appId &&
@@ -325,7 +325,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
           // Tier 1: Owner Developer editing metadata or pushing a new APK version
           (
-            isVerifiedGoogleUser() &&
+            isRegisteredUser() &&
             existing().developerId == request.auth.uid &&
             incoming().updatedAt == request.time &&
             incoming().installCount == existing().installCount &&
@@ -359,7 +359,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedGoogleUser() &&
+      allow delete: if isRegisteredUser() &&
         isValidId(appId) &&
         existing().developerId == request.auth.uid;
 

@@ -51,7 +51,6 @@ interface AppDetailViewProps {
   onUpdate: (app: PublishedApp) => Promise<void>;
   onUninstall: (app: PublishedApp) => Promise<void>;
   onToggleWishlist: (app: PublishedApp) => Promise<void>;
-  onRequireAuth: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -67,7 +66,6 @@ export function AppDetailView({
   onUpdate,
   onUninstall,
   onToggleWishlist,
-  onRequireAuth,
   onToast,
 }: AppDetailViewProps) {
   const [screenshots, setScreenshots] = useState<AppScreenshot[]>([]);
@@ -161,16 +159,14 @@ export function AppDetailView({
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUserId || !isCloudUser) {
-      onRequireAuth();
       return;
     }
     setSubmittingReview(true);
     try {
       await submitAppReview(app.appId, currentUserId, currentUserName, rating, comment);
       onToast('success', 'Review submitted');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not save review';
-      onToast('error', msg.includes('PERMISSION_DENIED') ? 'Please sign in to post a review.' : 'Could not save review.');
+    } catch {
+      onToast('error', 'Could not save review.');
     } finally {
       setSubmittingReview(false);
     }
@@ -274,15 +270,25 @@ export function AppDetailView({
                 Download APK v{app.versionName}
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={handleInstallClick}
-                className="inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-4 h-4" />
-                {busyAction ? 'Installing...' : 'Install'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={handleInstallClick}
+                  className="inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  {busyAction ? 'Installing...' : 'Install'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadApk()}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  Download APK
+                </button>
+              </>
             )}
 
             {installed && (
@@ -398,62 +404,62 @@ export function AppDetailView({
               Ratings and reviews
             </h2>
 
-            {/* Review Form */}
-            <form
-              onSubmit={handleReviewSubmit}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-600/90 rounded-xl p-4 sm:p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {myExistingReview ? 'Update your review' : 'Rate this app'}
-                </span>
-                <div className="flex items-center gap-1" role="radiogroup" aria-label="Star rating">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRating(star)}
-                      aria-label={`Rate ${star} out of 5`}
-                      className="p-1 cursor-pointer"
-                    >
-                      <Star
-                        className={`w-5 h-5 transition-colors ${
-                          star <= rating
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-slate-300 dark:text-slate-700'
-                        }`}
-                      />
-                    </button>
-                  ))}
+            {/* Review Form (visible for signed-in accounts; visitors browse and download without login) */}
+            {isCloudUser && currentUserId && (
+              <form
+                onSubmit={handleReviewSubmit}
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-600/90 rounded-xl p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {myExistingReview ? 'Update your review' : 'Rate this app'}
+                  </span>
+                  <div className="flex items-center gap-1" role="radiogroup" aria-label="Star rating">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setRating(star)}
+                        aria-label={`Rate ${star} out of 5`}
+                        className="p-1 cursor-pointer"
+                      >
+                        <Star
+                          className={`w-5 h-5 transition-colors ${
+                            star <= rating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-300 dark:text-slate-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              <textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                maxLength={VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
-                rows={2}
-                placeholder="Share your experience with this release (optional)..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-600/90 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 resize-none"
-              />
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  {comment.length}/{VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
-                </span>
-                <button
-                  type="submit"
-                  disabled={submittingReview}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {submittingReview
-                    ? 'Posting...'
-                    : myExistingReview
-                      ? 'Save review'
-                      : isCloudUser
-                        ? 'Post review'
-                        : 'Sign in to review'}
-                </button>
-              </div>
-            </form>
+                <textarea
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  maxLength={VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
+                  rows={2}
+                  placeholder="Share your experience with this release (optional)..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-600/90 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 resize-none"
+                />
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {comment.length}/{VALIDATION_LIMITS.REVIEW_COMMENT_MAX}
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={submittingReview}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {submittingReview
+                      ? 'Posting...'
+                      : myExistingReview
+                        ? 'Save review'
+                        : 'Post review'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {/* Reviews List */}
             {reviews.length === 0 ? (

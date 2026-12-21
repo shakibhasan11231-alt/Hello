@@ -14,16 +14,23 @@ import {
   Star,
   Sun,
   Upload,
+  UserCog,
 } from 'lucide-react';
 import {
   auth,
-  googleProvider,
-  signInAnonymously,
-  signInWithPopup,
+  authEmailToUsername,
+  createUserWithEmailAndPassword,
+  deleteUser,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  signInWithEmailAndPassword,
   signOut,
   testConnection,
+  updateFirebaseProfile,
+  usernameToAuthEmail,
 } from './firebase';
 import {
+  deleteUserAccountAndData,
   ensureUserProfile,
   installOrUpdateAppInCloud,
   subscribeDeveloperApps,
@@ -42,11 +49,12 @@ import {
   type InstalledApp,
   type PublishedApp,
   type UserProfile,
-  type UserRole,
 } from './types';
+import { triggerApkDownload } from './lib/apkStorage';
+import { AccountSettingsModal } from './components/AccountSettingsModal';
 import { AppDetailView } from './components/AppDetailModal';
 import { AppIcon } from './components/AppIcon';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, type AuthMode, type DeveloperAuthSubmitPayload } from './components/AuthModal';
 import { DeveloperConsole } from './components/DeveloperConsole';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FeaturedCarousel } from './components/FeaturedCarousel';
@@ -61,10 +69,9 @@ import { ToastBar, type ToastMessage } from './components/ToastBar';
 type StoreSection = 'discover' | 'charts' | 'categories' | 'kids' | 'my-apps';
 type ChartSort = 'installs' | 'rating' | 'newest';
 
-const LOCAL_GUEST_KEY = 'playnova_guest_session';
+const THEME_KEY = 'playnova_theme';
 const LOCAL_INSTALLS_KEY = 'playnova_guest_installs';
 const LOCAL_WISHLIST_KEY = 'playnova_guest_wishlist';
-const THEME_KEY = 'playnova_theme';
 
 function loadLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -95,14 +102,13 @@ function PlayNovaShell() {
   // Auth & Profile state
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [localGuestActive, setLocalGuestActive] = useState<boolean>(() =>
-    loadLocalJson<boolean>(LOCAL_GUEST_KEY, false)
-  );
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authDefaultRole, setAuthDefaultRole] = useState<UserRole>('visitor');
+  const [authDefaultMode, setAuthDefaultMode] = useState<AuthMode>('login');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [providerSetupNeeded, setProviderSetupNeeded] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -194,40 +200,34 @@ function PlayNovaShell() {
     return unsub;
   }, []);
 
-  // Auth listener
+  // Auth listener — keeps registered guest accounts synced in real time across refreshes
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
-        setLocalGuestActive(false);
-        try {
-          localStorage.removeItem(LOCAL_GUEST_KEY);
-        } catch {
-          // ignore
-        }
+        const handle = authEmailToUsername(user.email);
         try {
           const loadedProfile = await ensureUserProfile(user.uid, {
-            displayName: user.displayName || (user.isAnonymous ? 'Guest User' : 'Developer'),
-            email: user.email || '',
-            photoURL: user.photoURL || '',
-            isGuest: user.isAnonymous,
+            displayName: user.displayName || handle || 'Guest User',
+            email: handle || user.email || '',
+            photoURL: '',
+            isGuest: true,
           });
           setProfile(loadedProfile);
-          if (!user.isAnonymous && loadedProfile.role === 'developer') {
+          if (loadedProfile.role === 'developer') {
             setWorkspace('developer');
           }
         } catch {
-          // Keep session usable even if profile fetch hits transient issue
           setProfile({
             uid: user.uid,
-            displayName: user.displayName || (user.isAnonymous ? 'Guest User' : 'User'),
-            email: user.email || '',
-            photoURL: user.photoURL || '',
+            displayName: user.displayName || handle || 'Guest User',
+            email: handle || user.email || '',
+            photoURL: '',
             role: 'visitor',
-            studioName: user.displayName || '',
+            studioName: '',
             website: '',
-            supportEmail: user.email || '',
-            isGuest: user.isAnonymous,
+            supportEmail: '',
+            isGuest: true,
           });
         }
       } else {
@@ -254,10 +254,10 @@ function PlayNovaShell() {
     };
   }, [authReady, firebaseUser]);
 
-  // Real-time developer apps subscription
-  const isVerifiedDeveloper = Boolean(firebaseUser && !firebaseUser.isAnonymous && firebaseUser.emailVerified);
+  // Real-time developer apps subscription (available for any registered developer account)
+  const isRegisteredDeveloper = Boolean(firebaseUser && !firebaseUser.isAnonymous);
   useEffect(() => {
-    if (!authReady || !firebaseUser || !isVerifiedDeveloper) return;
+    if (!authReady || !firebaseUser || !isRegisteredDeveloper) return;
     const unsub = subscribeDeveloperApps(
       firebaseUser.uid,
       setDeveloperApps,
@@ -266,7 +266,7 @@ function PlayNovaShell() {
       }
     );
     return unsub;
-  }, [authReady, firebaseUser, isVerifiedDeveloper]);
+  }, [authReady, firebaseUser, isRegisteredDeveloper]);
 
   // Unified installs / wishlist across cloud user & local guest fallback
   const isCloudUser = Boolean(firebaseUser);
@@ -350,72 +350,82 @@ function PlayNovaShell() {
     );
   }, [selectedAppId, publishedApps, developerApps]);
 
-  // Auth Actions
-  const openAuthModal = (role: UserRole = 'visitor') => {
-    setAuthDefaultRole(role);
+  // Developer Console Auth Actions (Visitors browse & download freely without any account)
+  const openDeveloperAuth = (mode: AuthMode = 'login') => {
+    setAuthDefaultMode(mode);
     setAuthError('');
+    setProviderSetupNeeded(false);
     setAuthModalOpen(true);
   };
 
-  const handleGoogleSignIn = async (desiredRole: UserRole) => {
+  const handleDeveloperAuth = async (payload: DeveloperAuthSubmitPayload) => {
     setAuthBusy(true);
     setAuthError('');
+    setProviderSetupNeeded(false);
+
+    const authEmail = usernameToAuthEmail(payload.username);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const user = cred.user;
-      const loaded = await ensureUserProfile(user.uid, {
-        displayName: user.displayName || 'Developer',
-        email: user.email || '',
-        photoURL: user.photoURL || '',
-        isGuest: false,
-        role: desiredRole,
-      });
-      if (loaded.role !== desiredRole) {
-        await updateUserProfile(user.uid, { role: desiredRole });
-        loaded.role = desiredRole;
-      }
-      setProfile(loaded);
-      setAuthModalOpen(false);
-      if (desiredRole === 'developer') {
+      if (payload.mode === 'register') {
+        const cred = await createUserWithEmailAndPassword(auth, authEmail, payload.password);
+        const user = cred.user;
+        await updateFirebaseProfile(user, { displayName: payload.displayName });
+
+        const loaded = await ensureUserProfile(user.uid, {
+          displayName: payload.displayName,
+          email: payload.username,
+          photoURL: '',
+          isGuest: false,
+          role: 'developer',
+        });
+        setProfile(loaded);
+        setAuthModalOpen(false);
         setWorkspace('developer');
-        showToast('success', 'Signed in to Developer Console.');
+        showToast('success', `Developer account @${payload.username} created and saved.`);
       } else {
-        setWorkspace('store');
-        showToast('success', `Welcome, ${loaded.displayName}.`);
+        const cred = await signInWithEmailAndPassword(auth, authEmail, payload.password);
+        const user = cred.user;
+        const loaded = await ensureUserProfile(user.uid, {
+          displayName: user.displayName || payload.username,
+          email: payload.username,
+          photoURL: '',
+          isGuest: false,
+          role: 'developer',
+        });
+        if (loaded.role !== 'developer') {
+          await updateUserProfile(user.uid, { role: 'developer' });
+          loaded.role = 'developer';
+        }
+        setProfile(loaded);
+        setAuthModalOpen(false);
+        setWorkspace('developer');
+        showToast('success', `Welcome back to Developer Console, ${loaded.displayName}.`);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Sign-in popup was closed before completing.');
-      } else if (msg.includes('unauthorized-domain')) {
-        setAuthError('This preview domain is not allowlisted for Google Sign-In yet.');
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+      if (code === 'auth/operation-not-allowed') {
+        setProviderSetupNeeded(true);
+        setAuthError('Email/Password sign-in is not enabled in Firebase Authentication yet.');
+      } else if (code === 'auth/email-already-in-use') {
+        setAuthError('That username is already registered. Switch to Login and enter your password.');
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError('Incorrect username or password. Please check and try again.');
+      } else if (code === 'auth/weak-password') {
+        setAuthError('Password must be at least 6 characters.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('Too many attempts. Please wait a minute and try again.');
       } else {
-        setAuthError('Could not complete Google Sign-In. Please try again.');
+        setAuthError(
+          payload.mode === 'register'
+            ? 'Could not create developer account. Please try again.'
+            : 'Could not sign in. Please try again.'
+        );
       }
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGuestSignIn = async () => {
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      await signInAnonymously(auth);
-      setAuthModalOpen(false);
-      setWorkspace('store');
-      showToast('success', 'Signed in as Guest.');
-    } catch {
-      // Graceful fallback if Anonymous Auth provider isn't enabled in Firebase Console yet
-      setLocalGuestActive(true);
-      try {
-        localStorage.setItem(LOCAL_GUEST_KEY, 'true');
-      } catch {
-        // ignore
-      }
-      setAuthModalOpen(false);
-      setWorkspace('store');
-      showToast('info', 'Continuing as Guest — live app catalog and updates are active.');
     } finally {
       setAuthBusy(false);
     }
@@ -423,25 +433,64 @@ function PlayNovaShell() {
 
   const handleSignOut = async () => {
     setMenuOpen(false);
+    // Logging out NEVER deletes any saved Firestore account data, installs, wishlist, or apps.
     if (firebaseUser) {
       await signOut(auth);
     }
-    setLocalGuestActive(false);
-    try {
-      localStorage.removeItem(LOCAL_GUEST_KEY);
-    } catch {
-      // ignore
-    }
     setProfile(null);
     setWorkspace('store');
-    showToast('info', 'Signed out.');
+    showToast('info', 'Logged out. Your account and all data remain saved.');
+  };
+
+  const handleUpdateDisplayName = async (nextName: string) => {
+    if (!firebaseUser || !profile) return;
+    try {
+      await updateFirebaseProfile(firebaseUser, { displayName: nextName });
+      await updateUserProfile(firebaseUser.uid, { displayName: nextName });
+      setProfile({ ...profile, displayName: nextName });
+      showToast('success', 'Display name updated.');
+    } catch {
+      showToast('error', 'Could not update display name.');
+    }
+  };
+
+  const handleDeleteAccount = async (password: string): Promise<string | null> => {
+    if (!firebaseUser || !firebaseUser.email) {
+      return 'No signed-in account found.';
+    }
+    try {
+      const credential = EmailAuthProvider.credential(firebaseUser.email, password);
+      await reauthenticateWithCredential(firebaseUser, credential);
+      await deleteUserAccountAndData(firebaseUser.uid);
+      await deleteUser(firebaseUser);
+      setAccountModalOpen(false);
+      setMenuOpen(false);
+      setProfile(null);
+      setDeveloperApps([]);
+      setCloudInstalls({});
+      setCloudWishlistIds(new Set());
+      setWorkspace('store');
+      showToast('info', 'Your account and saved data have been permanently deleted.');
+      return null;
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        return 'Incorrect password. Account was not deleted.';
+      }
+      if (code === 'auth/too-many-requests') {
+        return 'Too many attempts. Please wait a minute and try again.';
+      }
+      return 'Could not delete account right now. Please try again.';
+    }
   };
 
   const handleSwitchWorkspace = async (target: 'store' | 'developer') => {
     setMenuOpen(false);
     if (target === 'developer') {
-      if (!isVerifiedDeveloper) {
-        openAuthModal('developer');
+      if (!isRegisteredDeveloper) {
+        openDeveloperAuth('login');
         return;
       }
       if (profile && profile.role !== 'developer' && firebaseUser) {
@@ -490,7 +539,7 @@ function PlayNovaShell() {
     setInstallProgress(null);
   };
 
-  // App Install / Real-Time Update / Uninstall / Wishlist Handlers
+  // App Install / Real-Time Update / Uninstall / Wishlist Handlers (works for visitors without login)
   const handleInstallApp = async (app: PublishedApp) => {
     try {
       await runProgressSequence(app, 'install', async () => {
@@ -513,7 +562,17 @@ function PlayNovaShell() {
           persistLocalInstalls(next);
         }
       });
-      showToast('success', `${app.appName} v${app.versionName} installed.`);
+      const dlResult = await triggerApkDownload(
+        `${app.appId}_${app.versionCode}`,
+        app.apkFileName,
+        app.apkDownloadUrl
+      );
+      showToast(
+        'success',
+        dlResult === 'none'
+          ? `${app.appName} v${app.versionName} installed.`
+          : `Downloading ${app.appName} v${app.versionName} APK...`
+      );
     } catch {
       setInstallProgress(null);
       showToast('error', 'Could not install app. Please try again.');
@@ -543,7 +602,17 @@ function PlayNovaShell() {
           persistLocalInstalls(next);
         }
       });
-      showToast('success', `Updated ${app.appName} to v${app.versionName}.`);
+      const dlResult = await triggerApkDownload(
+        `${app.appId}_${app.versionCode}`,
+        app.apkFileName,
+        app.apkDownloadUrl
+      );
+      showToast(
+        'success',
+        dlResult === 'none'
+          ? `Updated ${app.appName} to v${app.versionName}.`
+          : `Downloading ${app.appName} v${app.versionName} update APK...`
+      );
     } catch {
       setInstallProgress(null);
       showToast('error', 'Could not update app.');
@@ -604,12 +673,11 @@ function PlayNovaShell() {
     }
   };
 
-  const accountLabel = profile
-    ? profile.displayName
-    : localGuestActive
-      ? 'Guest'
-      : '';
-  const isSignedInAny = Boolean(profile || localGuestActive);
+  const currentUsername = firebaseUser
+    ? authEmailToUsername(firebaseUser.email) || profile?.email || ''
+    : '';
+  const accountLabel = profile ? profile.displayName : '';
+  const isSignedInAny = Boolean(profile && firebaseUser);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -694,10 +762,8 @@ function PlayNovaShell() {
                     <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                       {accountLabel}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-300 truncate">
-                      {profile?.isGuest || localGuestActive
-                        ? 'Guest visitor · Live sync'
-                        : `${profile?.email || 'Google account'} · ${workspace === 'developer' ? 'Developer mode' : 'Visitor mode'}`}
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-300 truncate">
+                      @{currentUsername} · {workspace === 'developer' ? 'Developer' : 'Visitor'}
                     </div>
                   </div>
 
@@ -722,6 +788,18 @@ function PlayNovaShell() {
                   <button
                     type="button"
                     onClick={() => {
+                      setMenuOpen(false);
+                      setAccountModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <UserCog className="w-4 h-4 shrink-0" />
+                    Account &amp; Delete Data
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setDarkMode((d) => !d);
                       setMenuOpen(false);
                     }}
@@ -739,30 +817,42 @@ function PlayNovaShell() {
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
-                    Sign out
+                    Log out
                   </button>
                 </div>
               )}
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => openAuthModal('visitor')}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Sign in
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => openDeveloperAuth('login')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                Developer Console
+              </button>
+            </div>
           )}
         </div>
       </header>
 
       {/* Main Content Area */}
-      {workspace === 'developer' && profile && isVerifiedDeveloper ? (
+      {workspace === 'developer' && profile && isRegisteredDeveloper ? (
         <DeveloperConsole
           profile={profile}
           developerApps={developerApps}
           onSwitchToStore={() => void handleSwitchWorkspace('store')}
           onViewPublicApp={openAppDetail}
+          onOpenAccountSettings={() => setAccountModalOpen(true)}
           onToast={showToast}
         />
       ) : selectedApp ? (
@@ -772,14 +862,13 @@ function PlayNovaShell() {
             installed={installs[selectedApp.appId]}
             isSaved={wishlistIds.has(selectedApp.appId)}
             currentUserId={firebaseUser?.uid || null}
-            currentUserName={profile?.displayName || 'Visitor'}
+            currentUserName={profile?.displayName || 'Developer'}
             isCloudUser={isCloudUser}
             onBack={closeAppDetail}
             onInstall={handleInstallApp}
             onUpdate={handleUpdateApp}
             onUninstall={handleUninstallApp}
             onToggleWishlist={handleToggleWishlist}
-            onRequireAuth={() => openAuthModal('visitor')}
             onToast={showToast}
           />
         </main>
@@ -1112,16 +1201,29 @@ function PlayNovaShell() {
         </footer>
       )}
 
-      {/* Auth Modal */}
+      {/* Auth Modal (Developer Console Username + Password only) */}
       <AuthModal
         open={authModalOpen}
         onClose={() => !authBusy && setAuthModalOpen(false)}
-        onGoogleSignIn={handleGoogleSignIn}
-        onGuestSignIn={handleGuestSignIn}
-        defaultRole={authDefaultRole}
+        onSubmit={handleDeveloperAuth}
+        defaultMode={authDefaultMode}
         busy={authBusy}
         error={authError}
+        providerSetupNeeded={providerSetupNeeded}
       />
+
+      {/* Account Settings & Manual Data Deletion Modal */}
+      {profile && (
+        <AccountSettingsModal
+          open={accountModalOpen}
+          profile={profile}
+          username={currentUsername}
+          busy={authBusy}
+          onClose={() => setAccountModalOpen(false)}
+          onUpdateDisplayName={handleUpdateDisplayName}
+          onDeleteAccount={handleDeleteAccount}
+        />
+      )}
 
       {/* Animated Install / Update Progress Overlay */}
       <InstallProgressOverlay state={installProgress} />

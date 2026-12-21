@@ -44,6 +44,7 @@ interface DeveloperConsoleProps {
   developerApps: PublishedApp[];
   onSwitchToStore: () => void;
   onViewPublicApp: (app: PublishedApp) => void;
+  onOpenAccountSettings: () => void;
   onToast: (kind: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -52,6 +53,7 @@ export function DeveloperConsole({
   developerApps,
   onSwitchToStore,
   onViewPublicApp,
+  onOpenAccountSettings,
   onToast,
 }: DeveloperConsoleProps) {
   const [tab, setTab] = useState<ConsoleTab>('overview');
@@ -659,63 +661,84 @@ export function DeveloperConsole({
             )}
           </div>
         ) : (
-          <form onSubmit={handleSaveSettings} className="max-w-xl space-y-5">
-            <div className="space-y-1">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Studio settings
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Configure your developer display name and private contact metadata.
-              </p>
-            </div>
+          <div className="max-w-xl space-y-6">
+            <form onSubmit={handleSaveSettings} className="space-y-5">
+              <div className="space-y-1">
+                <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                  Studio settings
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Configure your developer display name and private contact metadata.
+                </p>
+              </div>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Studio / publisher name
-                </span>
-                <input
-                  type="text"
-                  value={studioName}
-                  onChange={(e) => setStudioName(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
-                />
-              </label>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Studio / publisher name
+                  </span>
+                  <input
+                    type="text"
+                    value={studioName}
+                    onChange={(e) => setStudioName(e.target.value)}
+                    className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </label>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Website (optional)
-                </span>
-                <input
-                  type="url"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  placeholder="https://yourstudio.com"
-                  className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
-                />
-              </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Website (optional)
+                  </span>
+                  <input
+                    type="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="https://yourstudio.com"
+                    className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </label>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Support email (private)
-                </span>
-                <input
-                  type="email"
-                  value={supportEmail}
-                  onChange={(e) => setSupportEmail(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
-                />
-              </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Support email (private)
+                  </span>
+                  <input
+                    type="email"
+                    value={supportEmail}
+                    onChange={(e) => setSupportEmail(e.target.value)}
+                    className="w-full h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </label>
 
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                >
+                  {savingSettings ? 'Saving...' : 'Save profile'}
+                </button>
+              </div>
+            </form>
+
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-3">
+              <div className="space-y-1">
+                <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Account &amp; saved data
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Your account and published apps stay saved even when you log out. You can rename your account or manually delete it permanently below.
+                </p>
+              </div>
               <button
-                type="submit"
-                disabled={savingSettings}
-                className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                type="button"
+                onClick={onOpenAccountSettings}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 dark:border-red-700/80 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold cursor-pointer"
               >
-                {savingSettings ? 'Saving...' : 'Save profile'}
+                <Trash2 className="w-3.5 h-3.5" />
+                Manage or delete account
               </button>
             </div>
-          </form>
+          </div>
         )}
       </main>
 
