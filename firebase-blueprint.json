@@ -163,6 +163,59 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["eventId", "appId", "userId", "kind", "dayKey", "versionCode", "createdAt"]
+    },
+    "ApkChunk": {
+      "title": "ApkChunk",
+      "description": "Chunked APK binary segment stored in Firestore so published apps can be downloaded directly on any real Android device.",
+      "type": "object",
+      "properties": {
+        "chunkId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionCode": { "type": "integer" },
+        "chunkIndex": { "type": "integer" },
+        "totalChunks": { "type": "integer" },
+        "dataBase64": { "type": "string", "maxLength": 800000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chunkId", "appId", "developerId", "versionCode", "chunkIndex", "totalChunks", "dataBase64", "createdAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Salted scrypt hash of the custom admin panel access code.",
+      "type": "object",
+      "properties": {
+        "salt": { "type": "string", "maxLength": 128 },
+        "hash": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["salt", "hash", "updatedByUid", "updatedByEmail", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Explicitly granted admin role membership keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "grantedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedByUid", "createdAt"]
+    },
+    "DeletedUser": {
+      "title": "DeletedUser",
+      "description": "Tombstone marker preventing deleted user accounts from signing back in and recreating profiles.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deletedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "deletedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "deletedByUid", "reason", "deletedAt"]
     }
   },
   "firestore": {
@@ -197,6 +250,22 @@
     "/apps/{appId}/installEvents/{eventId}": {
       "schema": { "$ref": "InstallEvent" },
       "description": "Owner-readable real install and update timestamps powering developer trend charts."
+    },
+    "/apps/{appId}/apkChunks/{chunkId}": {
+      "schema": { "$ref": "ApkChunk" },
+      "description": "Chunked APK file segments readable for published apps to stream real APK downloads to any visitor device."
+    },
+    "/adminSettings/{settingId}": {
+      "schema": { "$ref": "AdminSettings" },
+      "description": "Protected admin panel configuration and hashed access code."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "AdminMember" },
+      "description": "Authorized admin member records."
+    },
+    "/deletedUsers/{userId}": {
+      "schema": { "$ref": "DeletedUser" },
+      "description": "Tombstone records for admin-deleted user accounts."
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, Download, Smartphone, X } from 'lucide-react';
+import { buildServerApkUrl, isServerApkRouteActive } from '../lib/apkStorage';
 import type { PublishedApp } from '../types';
 
 interface QrDownloadModalProps {
@@ -17,13 +18,31 @@ export function QrDownloadModal({
   onToast,
 }: QrDownloadModalProps) {
   const hasExternalApkUrl = Boolean(app.apkDownloadUrl && /^https?:\/\//i.test(app.apkDownloadUrl));
-  const [target, setTarget] = useState<'apk' | 'page'>(hasExternalApkUrl ? 'apk' : 'page');
+  const [target, setTarget] = useState<'apk' | 'page'>('apk');
+  const [serverRouteLive, setServerRouteLive] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (!open || hasExternalApkUrl) return;
+    let active = true;
+    void isServerApkRouteActive(app.appId, app.versionCode, app.apkFileName).then((live) => {
+      if (active) setServerRouteLive(live);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, hasExternalApkUrl, app.appId, app.versionCode, app.apkFileName]);
+
+  const directApkUrl = hasExternalApkUrl
+    ? app.apkDownloadUrl
+    : serverRouteLive
+      ? buildServerApkUrl(app.appId, app.versionCode, app.apkFileName || `${app.packageName}.apk`)
+      : `${window.location.origin}${window.location.pathname}#download/${app.appId}/${app.versionCode}`;
+
   const encodedUrl =
-    target === 'apk' && hasExternalApkUrl
-      ? app.apkDownloadUrl
+    target === 'apk'
+      ? directApkUrl
       : `${window.location.origin}${window.location.pathname}#app/${app.appId}`;
 
   useEffect(() => {
@@ -102,36 +121,34 @@ export function QrDownloadModal({
             {app.appName} v{app.versionName}
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300">
-            Point your phone camera at the QR code to open or download this release on your device.
+            Scan with any Android phone camera to download and install this APK directly on your device.
           </p>
         </div>
 
-        {hasExternalApkUrl && (
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-transparent dark:border-slate-700/80">
-            <button
-              type="button"
-              onClick={() => setTarget('apk')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                target === 'apk'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              Direct APK
-            </button>
-            <button
-              type="button"
-              onClick={() => setTarget('page')}
-              className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                target === 'page'
-                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              App page
-            </button>
-          </div>
-        )}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-950 border border-transparent dark:border-slate-700/80">
+          <button
+            type="button"
+            onClick={() => setTarget('apk')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              target === 'apk'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            Direct APK
+          </button>
+          <button
+            type="button"
+            onClick={() => setTarget('page')}
+            className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              target === 'page'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            App page
+          </button>
+        </div>
 
         <div className="flex justify-center py-2">
           <div className="p-3 bg-white rounded-xl border border-slate-200 dark:border-slate-500 shadow-xs">

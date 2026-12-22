@@ -42,19 +42,17 @@ export function VersionChangelogModal({
 
   const handleDownload = async (ver: AppVersion) => {
     const result = await triggerApkDownload(
-      `${app.appId}_${ver.versionCode}`,
+      app.appId,
+      ver.versionCode,
       ver.apkFileName,
       ver.apkDownloadUrl
     );
-    if (result === 'local') {
+    if (result === 'cloud' || result === 'local') {
       onToast('success', `Downloading ${ver.apkFileName}`);
     } else if (result === 'external') {
       onToast('info', `Opening download link for v${ver.versionName}`);
     } else {
-      onToast(
-        'info',
-        'This APK file is stored locally on the publisher browser. Add a direct APK URL for cross-device download.'
-      );
+      onToast('info', 'APK binary was not uploaded for this release.');
     }
   };
 

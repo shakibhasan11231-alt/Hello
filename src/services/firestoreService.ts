@@ -18,12 +18,14 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  type AdminMember,
   type AppReview,
   type AppScreenshot,
   type AppStatus,
   type AppVersion,
   clampString,
   type ContentRating,
+  type DeletedUserRecord,
   type DistributionTrack,
   type InstalledApp,
   type InstallEvent,
@@ -34,6 +36,86 @@ import {
   VALIDATION_LIMITS,
   type WishlistItem,
 } from '../types';
+
+export const MAX_CLOUD_APK_BYTES = 50 * 1024 * 1024; // 50 MiB (100 chunks x 512 KiB)
+const APK_CHUNK_BYTES = 512 * 1024;
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  const sliceSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += sliceSize) {
+    const sub = bytes.subarray(i, i + sliceSize);
+    parts.push(String.fromCharCode(...sub));
+  }
+  return btoa(parts.join(''));
+}
+
+export async function uploadApkChunksToCloud(
+  appId: string,
+  developerId: string,
+  versionCode: number,
+  file: File | Blob,
+  onProgress?: (percent: number) => void
+): Promise<void> {
+  if (file.size <= 0) return;
+  if (file.size > MAX_CLOUD_APK_BYTES) {
+    throw new Error('APK exceeds 50 MB cloud hosting limit. Add an External APK Download URL instead.');
+  }
+
+  const safeVersion = Math.max(1, Math.round(versionCode));
+  const totalChunks = Math.ceil(file.size / APK_CHUNK_BYTES);
+  const path = `apps/${appId}/apkChunks`;
+
+  try {
+    for (let i = 0; i < totalChunks; i++) {
+      const start = i * APK_CHUNK_BYTES;
+      const end = Math.min(file.size, start + APK_CHUNK_BYTES);
+      const buf = await file.slice(start, end).arrayBuffer();
+      const dataBase64 = uint8ToBase64(new Uint8Array(buf));
+      const chunkId = sanitizeId(`v${safeVersion}_c${String(i).padStart(4, '0')}`);
+
+      await setDoc(doc(db, 'apps', appId, 'apkChunks', chunkId), {
+        chunkId,
+        appId,
+        developerId,
+        versionCode: safeVersion,
+        chunkIndex: i,
+        totalChunks,
+        dataBase64,
+        createdAt: serverTimestamp(),
+      });
+
+      onProgress?.(Math.round(((i + 1) / totalChunks) * 100));
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function attachCloudApkToExistingApp(
+  app: PublishedApp,
+  file: File | Blob,
+  onProgress?: (percent: number) => void
+): Promise<void> {
+  await uploadApkChunksToCloud(app.appId, app.developerId, app.versionCode, file, onProgress);
+
+  const fileName =
+    typeof File !== 'undefined' && file instanceof File && file.name
+      ? clampString(file.name, VALIDATION_LIMITS.APK_FILENAME_MAX)
+      : app.apkFileName;
+
+  if (file.size !== app.apkSizeBytes || fileName !== app.apkFileName) {
+    try {
+      await updateDoc(doc(db, 'apps', app.appId), {
+        apkSizeBytes: Math.max(0, Math.round(file.size)),
+        apkFileName: fileName,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `apps/${app.appId}`);
+    }
+  }
+}
 
 export interface PublishAppPayload {
   developerId: string;
@@ -94,6 +176,24 @@ export interface UpdateAppPayload {
   newScreenshots: { imageDataUrl: string; caption: string }[];
 }
 
+const userProfileLocks = new Map<string, Promise<unknown>>();
+
+function withUserProfileLock<T>(uid: string, task: () => Promise<T>): Promise<T> {
+  const prev = userProfileLocks.get(uid) || Promise.resolve();
+  const next = prev.catch(() => undefined).then(task);
+  const cleanup = next.then(
+    () => undefined,
+    () => undefined
+  );
+  userProfileLocks.set(uid, cleanup);
+  cleanup.finally(() => {
+    if (userProfileLocks.get(uid) === cleanup) {
+      userProfileLocks.delete(uid);
+    }
+  });
+  return next;
+}
+
 export async function ensureUserProfile(
   uid: string,
   defaults: {
@@ -102,65 +202,111 @@ export async function ensureUserProfile(
     photoURL: string;
     isGuest: boolean;
     role?: UserRole;
+    overwriteDisplayName?: boolean;
   }
 ): Promise<UserProfile> {
-  const path = `users/${uid}`;
-  try {
-    const ref = doc(db, 'users', uid);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      return snap.data() as UserProfile;
+  return withUserProfileLock(uid, async () => {
+    const path = `users/${uid}`;
+    try {
+      const ref = doc(db, 'users', uid);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const existing = snap.data() as UserProfile;
+        const cleanName = clampString(
+          (defaults.displayName || existing.displayName || 'Developer').trim(),
+          VALIDATION_LIMITS.DISPLAY_NAME_MAX
+        );
+        const needsDisplayUpdate =
+          Boolean(defaults.overwriteDisplayName) &&
+          Boolean(defaults.displayName.trim()) &&
+          existing.displayName !== cleanName;
+        const missingFields: Record<string, unknown> = {};
+        if (typeof existing.photoURL !== 'string') {
+          missingFields.photoURL = clampString(defaults.photoURL || '', VALIDATION_LIMITS.URL_MAX);
+        }
+        if (typeof existing.studioName !== 'string') {
+          missingFields.studioName = clampString(cleanName, VALIDATION_LIMITS.STUDIO_NAME_MAX);
+        }
+        if (typeof existing.website !== 'string') missingFields.website = '';
+        if (typeof existing.supportEmail !== 'string') missingFields.supportEmail = '';
+
+        if (needsDisplayUpdate || Object.keys(missingFields).length > 0) {
+          const patch: Record<string, unknown> = {
+            ...missingFields,
+            updatedAt: serverTimestamp(),
+          };
+          if (needsDisplayUpdate) {
+            patch.displayName = cleanName;
+            patch.studioName = existing.studioName || clampString(cleanName, VALIDATION_LIMITS.STUDIO_NAME_MAX);
+          }
+          await updateDoc(ref, patch);
+          return {
+            ...existing,
+            ...(missingFields as Partial<UserProfile>),
+            ...(needsDisplayUpdate
+              ? {
+                  displayName: cleanName,
+                  studioName:
+                    existing.studioName || clampString(cleanName, VALIDATION_LIMITS.STUDIO_NAME_MAX),
+                }
+              : {}),
+          };
+        }
+        return existing;
+      }
+      const resolvedRole: UserRole = defaults.role || 'visitor';
+      const profile: UserProfile = {
+        uid,
+        displayName: clampString(defaults.displayName || 'Guest User', VALIDATION_LIMITS.DISPLAY_NAME_MAX),
+        email: clampString(defaults.email || '', VALIDATION_LIMITS.EMAIL_MAX),
+        photoURL: clampString(defaults.photoURL || '', VALIDATION_LIMITS.URL_MAX),
+        role: resolvedRole,
+        studioName: resolvedRole === 'developer'
+          ? clampString(defaults.displayName || '', VALIDATION_LIMITS.STUDIO_NAME_MAX)
+          : '',
+        website: '',
+        supportEmail: '',
+        isGuest: defaults.isGuest,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(ref, profile);
+      return profile;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
     }
-    const resolvedRole: UserRole = defaults.role || 'visitor';
-    const profile: UserProfile = {
-      uid,
-      displayName: clampString(defaults.displayName || 'Guest User', VALIDATION_LIMITS.DISPLAY_NAME_MAX),
-      email: clampString(defaults.email || '', VALIDATION_LIMITS.EMAIL_MAX),
-      photoURL: clampString(defaults.photoURL || '', VALIDATION_LIMITS.URL_MAX),
-      role: resolvedRole,
-      studioName: resolvedRole === 'developer'
-        ? clampString(defaults.displayName || '', VALIDATION_LIMITS.STUDIO_NAME_MAX)
-        : '',
-      website: '',
-      supportEmail: '',
-      isGuest: defaults.isGuest,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    await setDoc(ref, profile);
-    return profile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function updateUserProfile(
   uid: string,
   patch: Partial<Pick<UserProfile, 'displayName' | 'role' | 'studioName' | 'website' | 'supportEmail'>>
 ): Promise<void> {
-  const path = `users/${uid}`;
-  try {
-    const ref = doc(db, 'users', uid);
-    const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (patch.displayName !== undefined) {
-      data.displayName = clampString(patch.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX);
+  return withUserProfileLock(uid, async () => {
+    const path = `users/${uid}`;
+    try {
+      const ref = doc(db, 'users', uid);
+      const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      if (patch.displayName !== undefined) {
+        data.displayName = clampString(patch.displayName, VALIDATION_LIMITS.DISPLAY_NAME_MAX);
+      }
+      if (patch.role !== undefined) {
+        data.role = patch.role;
+      }
+      if (patch.studioName !== undefined) {
+        data.studioName = clampString(patch.studioName, VALIDATION_LIMITS.STUDIO_NAME_MAX);
+      }
+      if (patch.website !== undefined) {
+        data.website = clampString(patch.website, VALIDATION_LIMITS.WEBSITE_MAX);
+      }
+      if (patch.supportEmail !== undefined) {
+        data.supportEmail = clampString(patch.supportEmail, VALIDATION_LIMITS.EMAIL_MAX);
+      }
+      await updateDoc(ref, data);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
     }
-    if (patch.role !== undefined) {
-      data.role = patch.role;
-    }
-    if (patch.studioName !== undefined) {
-      data.studioName = clampString(patch.studioName, VALIDATION_LIMITS.STUDIO_NAME_MAX);
-    }
-    if (patch.website !== undefined) {
-      data.website = clampString(patch.website, VALIDATION_LIMITS.WEBSITE_MAX);
-    }
-    if (patch.supportEmail !== undefined) {
-      data.supportEmail = clampString(patch.supportEmail, VALIDATION_LIMITS.EMAIL_MAX);
-    }
-    await updateDoc(ref, data);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
 
 export function subscribePublishedApps(
@@ -349,10 +495,17 @@ export function subscribeAppReviews(
   );
 }
 
-export async function publishNewApp(payload: PublishAppPayload): Promise<string> {
+export async function publishNewApp(
+  payload: PublishAppPayload,
+  options?: {
+    apkFile?: File | null;
+    onUploadProgress?: (percent: number) => void;
+  }
+): Promise<string> {
   const appId = sanitizeId(`${payload.packageName.replace(/\./g, '_')}_${Date.now().toString(36)}`);
   const path = `apps/${appId}`;
   const screenshots = payload.screenshots.slice(0, VALIDATION_LIMITS.SCREENSHOT_COUNT_MAX);
+  const hasCloudApkToUpload = Boolean(options?.apkFile && options.apkFile.size > 0);
 
   try {
     const appDoc: PublishedApp = {
@@ -384,7 +537,8 @@ export async function publishNewApp(payload: PublishAppPayload): Promise<string>
       ratingSum: 0,
       ratingCount: 0,
       isKidsFriendly: payload.isKidsFriendly || payload.category === 'Kids',
-      status: payload.status,
+      // Publish as draft until APK binary chunks finish uploading so visitors never hit an incomplete build
+      status: hasCloudApkToUpload ? 'draft' : payload.status,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -427,18 +581,51 @@ export async function publishNewApp(payload: PublishAppPayload): Promise<string>
       await batch.commit();
     }
 
+    if (hasCloudApkToUpload && options?.apkFile) {
+      await uploadApkChunksToCloud(
+        appId,
+        payload.developerId,
+        appDoc.versionCode,
+        options.apkFile,
+        options.onUploadProgress
+      );
+      if (payload.status === 'published') {
+        await updateDoc(doc(db, 'apps', appId), {
+          status: 'published',
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
     return appId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
-export async function updateAppDetailsAndRelease(payload: UpdateAppPayload): Promise<void> {
+export async function updateAppDetailsAndRelease(
+  payload: UpdateAppPayload,
+  options?: {
+    apkFile?: File | null;
+    onUploadProgress?: (percent: number) => void;
+  }
+): Promise<void> {
   const { existingApp } = payload;
   const appId = existingApp.appId;
   const path = `apps/${appId}`;
 
   try {
+    const safeVersionCode = Math.max(1, Math.round(payload.versionCode));
+    if (options?.apkFile && options.apkFile.size > 0) {
+      await uploadApkChunksToCloud(
+        appId,
+        existingApp.developerId,
+        safeVersionCode,
+        options.apkFile,
+        options.onUploadProgress
+      );
+    }
+
     const keptSet = new Set(payload.keptScreenshotIds);
     const toDelete = payload.existingScreenshots.filter((s) => !keptSet.has(s.screenshotId));
     const totalScreenshots = Math.min(
@@ -462,7 +649,7 @@ export async function updateAppDetailsAndRelease(payload: UpdateAppPayload): Pro
       apkDownloadUrl: clampString(payload.apkDownloadUrl, VALIDATION_LIMITS.URL_MAX),
       apkSha256: clampString(payload.apkSha256, VALIDATION_LIMITS.SHA256_MAX),
       versionName: clampString(payload.versionName, VALIDATION_LIMITS.VERSION_NAME_MAX),
-      versionCode: Math.max(1, Math.round(payload.versionCode)),
+      versionCode: safeVersionCode,
       minSdk: Math.min(100, Math.max(1, Math.round(payload.minSdk || 24))),
       targetSdk: Math.min(100, Math.max(1, Math.round(payload.targetSdk || 34))),
       supportedAbis: payload.supportedAbis.slice(0, VALIDATION_LIMITS.ABIS_MAX).map((s) => String(s).slice(0, 32)),
@@ -531,18 +718,25 @@ export async function deletePublishedApp(appId: string): Promise<void> {
   const path = `apps/${appId}`;
   try {
     // Clean up subcollections first while parent exists for Master Gate rules
-    const [shotsSnap, versionsSnap, reviewsSnap, eventsSnap] = await Promise.all([
+    const [shotsSnap, versionsSnap, reviewsSnap, eventsSnap, chunksSnap] = await Promise.all([
       getDocs(query(collection(db, 'apps', appId, 'screenshots'), limit(50))),
       getDocs(query(collection(db, 'apps', appId, 'versions'), limit(50))),
       getDocs(query(collection(db, 'apps', appId, 'reviews'), limit(100))),
       getDocs(query(collection(db, 'apps', appId, 'installEvents'), limit(200))),
+      getDocs(query(collection(db, 'apps', appId, 'apkChunks'), limit(500))),
     ]);
-    const batch = writeBatch(db);
-    shotsSnap.forEach((d) => batch.delete(d.ref));
-    versionsSnap.forEach((d) => batch.delete(d.ref));
-    reviewsSnap.forEach((d) => batch.delete(d.ref));
-    eventsSnap.forEach((d) => batch.delete(d.ref));
-    await batch.commit();
+    const allRefs = [
+      ...shotsSnap.docs.map((d) => d.ref),
+      ...versionsSnap.docs.map((d) => d.ref),
+      ...reviewsSnap.docs.map((d) => d.ref),
+      ...eventsSnap.docs.map((d) => d.ref),
+      ...chunksSnap.docs.map((d) => d.ref),
+    ];
+    for (let i = 0; i < allRefs.length; i += 400) {
+      const batch = writeBatch(db);
+      allRefs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
     await deleteDoc(doc(db, 'apps', appId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -599,6 +793,36 @@ export async function installOrUpdateAppInCloud(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+export async function recordPublicVisitorInstallEvent(
+  app: PublishedApp,
+  visitorDeviceId: string,
+  isFirstInstall: boolean
+): Promise<void> {
+  const safeVisitorId = sanitizeId(
+    visitorDeviceId.startsWith('guest_') ? visitorDeviceId : `guest_${visitorDeviceId}`
+  );
+  if (isFirstInstall) {
+    await updateDoc(doc(db, 'apps', app.appId), {
+      installCount: increment(1),
+    });
+  }
+  const now = new Date();
+  const dayKey = now.toISOString().slice(0, 10);
+  const eventId = sanitizeId(
+    `ev_${dayKey.replace(/-/g, '')}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const ev: InstallEvent = {
+    eventId,
+    appId: app.appId,
+    userId: safeVisitorId,
+    kind: isFirstInstall ? 'install' : 'update',
+    dayKey,
+    versionCode: Math.max(1, Math.round(app.versionCode)),
+    createdAt: serverTimestamp(),
+  };
+  await setDoc(doc(db, 'apps', app.appId, 'installEvents', eventId), ev);
 }
 
 export async function fetchInstallEventsForApps(appIds: string[]): Promise<InstallEvent[]> {
@@ -775,16 +999,28 @@ export async function rollbackAppToVersion(
   }
 }
 
+export async function deleteAllDeveloperApps(uid: string): Promise<number> {
+  const path = `apps (developerId=${uid})`;
+  try {
+    const appsSnap = await getDocs(
+      query(collection(db, 'apps'), where('developerId', '==', uid), limit(60))
+    );
+    let count = 0;
+    for (const appDoc of appsSnap.docs) {
+      await deletePublishedApp(appDoc.id);
+      count += 1;
+    }
+    return count;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function deleteUserAccountAndData(uid: string): Promise<void> {
   const path = `users/${uid}`;
   try {
     // 1. Delete all apps owned by this user (and their subcollections)
-    const appsSnap = await getDocs(
-      query(collection(db, 'apps'), where('developerId', '==', uid), limit(60))
-    );
-    for (const appDoc of appsSnap.docs) {
-      await deletePublishedApp(appDoc.id);
-    }
+    await deleteAllDeveloperApps(uid);
 
     // 2. Delete user's installed apps and wishlist items
     const [installsSnap, wishlistSnap] = await Promise.all([
@@ -796,6 +1032,146 @@ export async function deleteUserAccountAndData(uid: string): Promise<void> {
     wishlistSnap.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, 'users', uid));
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeAllUsersForAdmin(
+  onData: (users: UserProfile[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'users';
+  const q = query(collection(db, path), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as UserProfile);
+      list.sort((a, b) => getTimeMs(b.createdAt) - getTimeMs(a.createdAt));
+      onData(list);
+    },
+    (error) => {
+      onError(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // surfaced via onError
+      }
+    }
+  );
+}
+
+export function subscribeAllAppsForAdmin(
+  onData: (apps: PublishedApp[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const path = 'apps';
+  const q = query(collection(db, path), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as PublishedApp);
+      list.sort((a, b) => getTimeMs(b.updatedAt) - getTimeMs(a.updatedAt));
+      onData(list);
+    },
+    (error) => {
+      onError(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // surfaced via onError
+      }
+    }
+  );
+}
+
+export function subscribeAdminMembers(
+  onData: (admins: AdminMember[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'admins';
+  const q = query(collection(db, path), limit(50));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as AdminMember);
+      onData(list);
+    },
+    (error) => {
+      onError?.(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // handled silently
+      }
+    }
+  );
+}
+
+export async function grantAdminAccess(targetUser: UserProfile, adminUid: string): Promise<void> {
+  const path = `admins/${targetUser.uid}`;
+  try {
+    const member: AdminMember = {
+      uid: targetUser.uid,
+      email: clampString(targetUser.email || '', VALIDATION_LIMITS.EMAIL_MAX),
+      grantedByUid: adminUid,
+      createdAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'admins', targetUser.uid), member);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function revokeAdminAccess(targetUid: string): Promise<void> {
+  const path = `admins/${targetUid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', targetUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function isUserAccountDeleted(uid: string): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'deletedUsers', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function adminDeleteUserAccountAndData(
+  targetUid: string,
+  adminUid: string
+): Promise<{ deletedApps: number }> {
+  const path = `users/${targetUid}`;
+  try {
+    const deletedApps = await deleteAllDeveloperApps(targetUid);
+    const [installsSnap, wishlistSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users', targetUid, 'installs'), limit(100))),
+      getDocs(query(collection(db, 'users', targetUid, 'wishlist'), limit(100))),
+    ]);
+    const batch = writeBatch(db);
+    installsSnap.forEach((d) => batch.delete(d.ref));
+    wishlistSnap.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, 'users', targetUid));
+    const tombstone: DeletedUserRecord = {
+      uid: targetUid,
+      deletedByUid: adminUid,
+      reason: 'Account removed by administrator',
+      deletedAt: serverTimestamp(),
+    };
+    batch.set(doc(db, 'deletedUsers', targetUid), tombstone);
+    await batch.commit();
+
+    try {
+      await deleteDoc(doc(db, 'admins', targetUid));
+    } catch {
+      // Ignore if target was not an admin or caller is not bootstrapped admin
+    }
+
+    return { deletedApps };
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

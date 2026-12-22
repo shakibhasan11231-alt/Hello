@@ -1,0 +1,31 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  included_files = ["firebase-applet-config.json"]
+
+[[redirects]]
+  from = "/api/ai/review-and-fix"
+  to = "/.netlify/functions/ai-review-and-fix"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/apks/*"
+  to = "/.netlify/functions/apks"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/*"
+  to = "/.netlify/functions/admin"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

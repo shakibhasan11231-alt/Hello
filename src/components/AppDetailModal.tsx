@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   History,
+  Loader2,
   QrCode,
   RefreshCw,
   Share2,
@@ -73,6 +74,7 @@ export function AppDetailView({
   const [reviews, setReviews] = useState<AppReview[]>([]);
   const [lightboxShot, setLightboxShot] = useState<AppScreenshot | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [downloadingApk, setDownloadingApk] = useState(false);
   const [copiedSha, setCopiedSha] = useState(false);
   const [showAllPerms, setShowAllPerms] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -123,15 +125,29 @@ export function AppDetailView({
     }
   };
 
-  const handleDownloadApk = async (versionKey?: string, fileName?: string, externalUrl?: string) => {
-    const key = versionKey || `${app.appId}_${app.versionCode}`;
-    const result = await triggerApkDownload(key, fileName || app.apkFileName, externalUrl ?? app.apkDownloadUrl);
-    if (result === 'local') {
-      onToast('success', `Downloading ${fileName || app.apkFileName}`);
-    } else if (result === 'external') {
-      onToast('info', 'Opening APK download link');
-    } else {
-      onToast('info', 'APK file is hosted locally on the publisher browser. Ask the developer to add a direct APK download URL.');
+  const handleDownloadApk = async (versionCode?: number, fileName?: string, externalUrl?: string) => {
+    if (downloadingApk) return;
+    const targetVersion = versionCode ?? app.versionCode;
+    setDownloadingApk(true);
+    try {
+      const result = await triggerApkDownload(
+        app.appId,
+        targetVersion,
+        fileName || app.apkFileName,
+        externalUrl ?? app.apkDownloadUrl
+      );
+      if (result === 'cloud' || result === 'local') {
+        onToast('success', `Downloading ${fileName || app.apkFileName}`);
+      } else if (result === 'external') {
+        onToast('info', 'Opening APK download link');
+      } else {
+        onToast(
+          'info',
+          'APK binary has not been synced to cloud yet. Ask the developer to open Developer Console to upload or sync the APK file.'
+        );
+      }
+    } finally {
+      setDownloadingApk(false);
     }
   };
 
@@ -263,11 +279,16 @@ export function AppDetailView({
             ) : installed ? (
               <button
                 type="button"
+                disabled={downloadingApk}
                 onClick={() => handleDownloadApk()}
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-4 h-4" />
-                Download APK v{app.versionName}
+                {downloadingApk ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                {downloadingApk ? 'Preparing APK...' : `Download APK v${app.versionName}`}
               </button>
             ) : (
               <>
@@ -282,11 +303,16 @@ export function AppDetailView({
                 </button>
                 <button
                   type="button"
+                  disabled={downloadingApk}
                   onClick={() => handleDownloadApk()}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-60 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Download className="w-4 h-4" />
-                  Download APK
+                  {downloadingApk ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  {downloadingApk ? 'Preparing APK...' : 'Download APK'}
                 </button>
               </>
             )}
@@ -647,7 +673,7 @@ export function AppDetailView({
                     <button
                       type="button"
                       onClick={() =>
-                        handleDownloadApk(`${app.appId}_${ver.versionCode}`, ver.apkFileName, ver.apkDownloadUrl)
+                        handleDownloadApk(ver.versionCode, ver.apkFileName, ver.apkDownloadUrl)
                       }
                       className="text-emerald-700 dark:text-emerald-400 hover:underline font-medium shrink-0 cursor-pointer"
                     >

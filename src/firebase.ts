@@ -5,9 +5,12 @@ import {
   deleteUser,
   EmailAuthProvider,
   getAuth,
+  GoogleAuthProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   setPersistence,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile as updateFirebaseProfile,
 } from 'firebase/auth';
@@ -17,6 +20,9 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
 setPersistence(auth, browserLocalPersistence).catch(() => {
   // Browser storage may be restricted in sandboxed contexts; Firebase falls back safely
 });
@@ -25,8 +31,11 @@ export {
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
+  GoogleAuthProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateFirebaseProfile,
 };

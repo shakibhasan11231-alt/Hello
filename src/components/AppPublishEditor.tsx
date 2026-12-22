@@ -10,6 +10,7 @@ import {
 import { compressAppIcon, compressGalleryImage, parseApkFile } from '../lib/apkParser';
 import { saveLocalApkBlob } from '../lib/apkStorage';
 import {
+  MAX_CLOUD_APK_BYTES,
   publishNewApp,
   subscribeAppScreenshots,
   updateAppDetailsAndRelease,
@@ -64,6 +65,7 @@ export function AppPublishEditor({
   const [parsingApk, setParsingApk] = useState(false);
   const [compressingShots, setCompressingShots] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [draggingApk, setDraggingApk] = useState(false);
   const [showOptional, setShowOptional] = useState(mode === 'edit' || focusUpdate);
   const [extractionNotes, setExtractionNotes] = useState<string[]>([]);
@@ -242,81 +244,108 @@ export function AppPublishEditor({
 
     const safeVersionCode = Math.max(1, Math.round(Number(versionCode) || 1));
 
+    if (mode === 'create' && status === 'published' && !selectedApkFile && !apkDownloadUrl.trim()) {
+      onError('Please upload an .apk file (up to 50 MB) or add an External APK Download URL so visitors can install this app.');
+      return;
+    }
+
+    if (selectedApkFile && selectedApkFile.size > MAX_CLOUD_APK_BYTES && !apkDownloadUrl.trim()) {
+      onError('APK files larger than 50 MB require an external APK download URL.');
+      setShowOptional(true);
+      return;
+    }
+
+    const cloudApkFile =
+      selectedApkFile && selectedApkFile.size <= MAX_CLOUD_APK_BYTES ? selectedApkFile : null;
+
     setSaving(true);
+    setUploadProgress(cloudApkFile ? 0 : null);
     try {
       if (mode === 'create') {
-        const appId = await publishNewApp({
-          developerId,
-          developerName: developerName.trim() || defaultDeveloperName || 'Developer',
-          packageName: cleanPkg,
-          appName: cleanName,
-          shortDescription,
-          fullDescription,
-          category,
-          contentRating,
-          distributionTrack,
-          distributionRegions: distributionRegions.trim() || 'Global',
-          releaseNotes,
-          apkFileName: apkFileName || `${cleanPkg}-${versionName}.apk`,
-          apkSizeBytes,
-          apkDownloadUrl,
-          apkSha256,
-          versionName: versionName.trim(),
-          versionCode: safeVersionCode,
-          minSdk,
-          targetSdk,
-          supportedAbis,
-          permissions,
-          iconDataUrl,
-          isKidsFriendly,
-          status,
-          screenshots: newScreenshots.map((s) => ({
-            imageDataUrl: s.imageDataUrl,
-            caption: s.caption,
-          })),
-        });
+        const appId = await publishNewApp(
+          {
+            developerId,
+            developerName: developerName.trim() || defaultDeveloperName || 'Developer',
+            packageName: cleanPkg,
+            appName: cleanName,
+            shortDescription,
+            fullDescription,
+            category,
+            contentRating,
+            distributionTrack,
+            distributionRegions: distributionRegions.trim() || 'Global',
+            releaseNotes,
+            apkFileName: apkFileName || `${cleanPkg}-${versionName}.apk`,
+            apkSizeBytes,
+            apkDownloadUrl,
+            apkSha256,
+            versionName: versionName.trim(),
+            versionCode: safeVersionCode,
+            minSdk,
+            targetSdk,
+            supportedAbis,
+            permissions,
+            iconDataUrl,
+            isKidsFriendly,
+            status,
+            screenshots: newScreenshots.map((s) => ({
+              imageDataUrl: s.imageDataUrl,
+              caption: s.caption,
+            })),
+          },
+          {
+            apkFile: cloudApkFile,
+            onUploadProgress: setUploadProgress,
+          }
+        );
         if (selectedApkFile) {
           await saveLocalApkBlob(`${appId}_${safeVersionCode}`, selectedApkFile);
         }
         onSuccess(
           status === 'published'
-            ? `${cleanName} v${versionName} is now live in the store.`
+            ? `${cleanName} v${versionName} is now live for all visitors to download.`
             : `${cleanName} saved as draft.`
         );
       } else if (editingApp) {
-        await updateAppDetailsAndRelease({
-          existingApp: editingApp,
-          developerName: developerName.trim() || editingApp.developerName,
-          packageName: cleanPkg,
-          appName: cleanName,
-          shortDescription,
-          fullDescription,
-          category,
-          contentRating,
-          distributionTrack,
-          distributionRegions: distributionRegions.trim() || 'Global',
-          releaseNotes,
-          apkFileName: apkFileName || editingApp.apkFileName,
-          apkSizeBytes,
-          apkDownloadUrl,
-          apkSha256,
-          versionName: versionName.trim(),
-          versionCode: safeVersionCode,
-          minSdk,
-          targetSdk,
-          supportedAbis,
-          permissions,
-          iconDataUrl,
-          isKidsFriendly,
-          status,
-          newApkUploaded,
-          keptScreenshotIds,
-          existingScreenshots,
-          newScreenshots: newScreenshots.map((s) => ({
-            imageDataUrl: s.imageDataUrl,
-            caption: s.caption,
-          })),
-        });
+        await updateAppDetailsAndRelease(
+          {
+            existingApp: editingApp,
+            developerName: developerName.trim() || editingApp.developerName,
+            packageName: cleanPkg,
+            appName: cleanName,
+            shortDescription,
+            fullDescription,
+            category,
+            contentRating,
+            distributionTrack,
+            distributionRegions: distributionRegions.trim() || 'Global',
+            releaseNotes,
+            apkFileName: apkFileName || editingApp.apkFileName,
+            apkSizeBytes,
+            apkDownloadUrl,
+            apkSha256,
+            versionName: versionName.trim(),
+            versionCode: safeVersionCode,
+            minSdk,
+            targetSdk,
+            supportedAbis,
+            permissions,
+            iconDataUrl,
+            isKidsFriendly,
+            status,
+            newApkUploaded,
+            keptScreenshotIds,
+            existingScreenshots,
+            newScreenshots: newScreenshots.map((s) => ({
+              imageDataUrl: s.imageDataUrl,
+              caption: s.caption,
+            })),
+          },
+          {
+            apkFile: cloudApkFile,
+            onUploadProgress: setUploadProgress,
+          }
+        );
         if (selectedApkFile) {
           await saveLocalApkBlob(`${editingApp.appId}_${safeVersionCode}`, selectedApkFile);
         }
@@ -337,6 +366,7 @@ export function AppPublishEditor({
       }
     } finally {
       setSaving(false);
+      setUploadProgress(null);
     }
   };
 
@@ -880,7 +910,9 @@ export function AppPublishEditor({
         >
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}
           {saving
-            ? 'Publishing...'
+            ? uploadProgress !== null
+              ? `Uploading APK (${uploadProgress}%)...`
+              : 'Publishing...'
             : mode === 'create'
               ? status === 'published'
                 ? 'Publish live now'

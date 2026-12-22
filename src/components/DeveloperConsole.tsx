@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   BarChart3,
+  CheckCircle2,
+  CloudUpload,
   Edit3,
   History,
   LayoutDashboard,
+  Loader2,
   MessageSquare,
   Package,
   Plus,
@@ -12,10 +16,19 @@ import {
   Settings,
   Star,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import {
+  getLocalApkBlob,
+  hasCloudApkChunks,
+  saveLocalApkBlob,
+} from '../lib/apkStorage';
+import {
+  attachCloudApkToExistingApp,
+  deleteAllDeveloperApps,
   deletePublishedApp,
   fetchInstallEventsForApps,
+  MAX_CLOUD_APK_BYTES,
   replyToAppReview,
   subscribeAppReviews,
   subscribeAppVersions,
@@ -36,6 +49,8 @@ import { AppPublishEditor } from './AppPublishEditor';
 import { DownloadTrendChart } from './DownloadTrendChart';
 import { SecurityBadge } from './SecurityBadge';
 import { VersionChangelogModal } from './VersionChangelogModal';
+
+type CloudApkStatus = 'checking' | 'cloud' | 'external' | 'local_ready' | 'missing';
 
 type ConsoleTab = 'overview' | 'apps' | 'analytics' | 'publish' | 'reviews' | 'settings';
 
@@ -69,11 +84,21 @@ export function DeveloperConsole({
   const [loadingEvents, setLoadingEvents] = useState(false);
   const [analyticsAppId, setAnalyticsAppId] = useState<string>('all');
 
+  // Cloud APK availability & backfill sync for already-published apps
+  const [cloudApkStatus, setCloudApkStatus] = useState<Record<string, CloudApkStatus>>({});
+  const [syncingAppId, setSyncingAppId] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<number>(0);
+  const quickApkInputRef = useRef<HTMLInputElement>(null);
+  const quickUploadTargetRef = useRef<PublishedApp | null>(null);
+  const autoSyncedKeysRef = useRef<Set<string>>(new Set());
+
   // Studio profile form
   const [studioName, setStudioName] = useState(profile.studioName || profile.displayName || '');
   const [website, setWebsite] = useState(profile.website || '');
   const [supportEmail, setSupportEmail] = useState(profile.supportEmail || profile.email || '');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [confirmDeleteAllApps, setConfirmDeleteAllApps] = useState(false);
+  const [deletingAllApps, setDeletingAllApps] = useState(false);
 
   useEffect(() => {
     setStudioName(profile.studioName || profile.displayName || '');
@@ -121,6 +146,107 @@ export function DeveloperConsole({
     void loadAnalyticsEvents();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, developerApps.length]);
+
+  // Check if already-published apps have their APK hosted in cloud, and auto-sync cached local blobs
+  useEffect(() => {
+    if (developerApps.length === 0) {
+      setCloudApkStatus({});
+      return;
+    }
+    let cancelled = false;
+    const inspectAndAutoSync = async () => {
+      const nextStatus: Record<string, CloudApkStatus> = {};
+      const autoSyncQueue: { app: PublishedApp; blob: Blob }[] = [];
+
+      for (const app of developerApps) {
+        if (app.apkDownloadUrl && /^https?:\/\//i.test(app.apkDownloadUrl)) {
+          nextStatus[app.appId] = 'external';
+          continue;
+        }
+        const hasCloud = await hasCloudApkChunks(app.appId, app.versionCode);
+        if (hasCloud) {
+          nextStatus[app.appId] = 'cloud';
+          continue;
+        }
+        const localKey = `${app.appId}_${app.versionCode}`;
+        const localBlob = await getLocalApkBlob(localKey);
+        if (localBlob && localBlob.size > 0 && localBlob.size <= MAX_CLOUD_APK_BYTES) {
+          nextStatus[app.appId] = 'local_ready';
+          if (!autoSyncedKeysRef.current.has(localKey)) {
+            autoSyncedKeysRef.current.add(localKey);
+            autoSyncQueue.push({ app, blob: localBlob });
+          }
+        } else {
+          nextStatus[app.appId] = 'missing';
+        }
+      }
+
+      if (!cancelled) {
+        setCloudApkStatus(nextStatus);
+      }
+
+      for (const item of autoSyncQueue) {
+        if (cancelled) break;
+        setSyncingAppId(item.app.appId);
+        setSyncProgress(0);
+        try {
+          await attachCloudApkToExistingApp(item.app, item.blob, setSyncProgress);
+          if (!cancelled) {
+            setCloudApkStatus((prev) => ({ ...prev, [item.app.appId]: 'cloud' }));
+            onToast('success', `Synced ${item.app.appName} APK to cloud for all visitors.`);
+          }
+        } catch {
+          // Leave as local_ready so developer can retry
+        } finally {
+          if (!cancelled) {
+            setSyncingAppId(null);
+            setSyncProgress(0);
+          }
+        }
+      }
+    };
+
+    void inspectAndAutoSync();
+    return () => {
+      cancelled = true;
+    };
+  }, [developerApps]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const triggerQuickApkUpload = (app: PublishedApp) => {
+    quickUploadTargetRef.current = app;
+    quickApkInputRef.current?.click();
+  };
+
+  const handleQuickApkSelected = async (file: File | undefined) => {
+    const targetApp = quickUploadTargetRef.current;
+    if (quickApkInputRef.current) quickApkInputRef.current.value = '';
+    if (!file || !targetApp) return;
+
+    if (!/\.(apk|xapk|apks|zip)$/i.test(file.name)) {
+      onToast('error', 'Please select a valid Android .apk file.');
+      return;
+    }
+    if (file.size > MAX_CLOUD_APK_BYTES) {
+      onToast('error', 'APK is over 50 MB. Click Edit to set an external APK download URL.');
+      return;
+    }
+
+    setSyncingAppId(targetApp.appId);
+    setSyncProgress(0);
+    try {
+      await attachCloudApkToExistingApp(targetApp, file, setSyncProgress);
+      await saveLocalApkBlob(`${targetApp.appId}_${targetApp.versionCode}`, file);
+      setCloudApkStatus((prev) => ({ ...prev, [targetApp.appId]: 'cloud' }));
+      onToast('success', `${targetApp.appName} APK is now live for all visitors to download.`);
+    } catch {
+      onToast('error', `Could not upload APK for ${targetApp.appName}. Please try again.`);
+    } finally {
+      setSyncingAppId(null);
+      setSyncProgress(0);
+    }
+  };
+
+  const missingCloudApps = developerApps.filter((a) => cloudApkStatus[a.appId] === 'missing');
 
   const totalInstalls = developerApps.reduce((sum, a) => sum + a.installCount, 0);
   const totalRatingSum = developerApps.reduce((sum, a) => sum + a.ratingSum, 0);
@@ -180,6 +306,24 @@ export function DeveloperConsole({
     }
   };
 
+  const handleDeleteAllApps = async () => {
+    setDeletingAllApps(true);
+    try {
+      const removed = await deleteAllDeveloperApps(profile.uid);
+      setConfirmDeleteAllApps(false);
+      onToast(
+        'success',
+        removed > 0
+          ? `Deleted ${removed} ${removed === 1 ? 'app' : 'apps'} and all old versions.`
+          : 'No apps found to delete.'
+      );
+    } catch {
+      onToast('error', 'Could not delete all apps. Please try again.');
+    } finally {
+      setDeletingAllApps(false);
+    }
+  };
+
   const navItems: { id: ConsoleTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'apps', label: 'Published Apps', icon: Package },
@@ -191,6 +335,13 @@ export function DeveloperConsole({
 
   return (
     <div className="min-h-[calc(100vh-64px)] flex flex-col lg:flex-row bg-slate-50 dark:bg-slate-950">
+      <input
+        ref={quickApkInputRef}
+        type="file"
+        accept=".apk,.xapk,.apks,.zip,application/vnd.android.package-archive"
+        className="hidden"
+        onChange={(e) => void handleQuickApkSelected(e.target.files?.[0])}
+      />
       {/* Developer Console Sidebar */}
       <aside className="lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 p-4 flex flex-col gap-4">
         <div className="px-2 space-y-0.5">
@@ -304,6 +455,33 @@ export function DeveloperConsole({
               ))}
             </div>
 
+            {/* Cloud Sync Status Banner for Already-Published Apps */}
+            {syncingAppId && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-4 py-3 flex items-center gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-emerald-600" />
+                <span>
+                  Uploading APK to cloud storage ({syncProgress}%) so all visitors on real devices &amp; Netlify can download it...
+                </span>
+              </div>
+            )}
+            {!syncingAppId && missingCloudApps.length > 0 && (
+              <div className="rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    <strong>{missingCloudApps.length} already-published {missingCloudApps.length === 1 ? 'app needs' : 'apps need'} its APK file synced</strong> for cross-device &amp; Netlify downloads. Click <strong>Upload APK</strong> next to {missingCloudApps.length === 1 ? 'it' : 'each app'} below.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('apps')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Sync APKs
+                </button>
+              </div>
+            )}
+
             {/* Quick Apps List */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
@@ -341,42 +519,61 @@ export function DeveloperConsole({
                 </div>
               ) : (
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800">
-                  {developerApps.slice(0, 5).map((app) => (
-                    <div
-                      key={app.appId}
-                      className="p-4 flex flex-col sm:flex-row sm:items-center gap-4"
-                    >
-                      <div className="flex items-center gap-3.5 flex-1 min-w-0">
-                        <AppIcon src={app.iconDataUrl} name={app.appName} packageName={app.packageName} size="md" />
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
-                            {app.appName}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                            {app.packageName} · v{app.versionName} ({app.versionCode}) · {app.distributionTrack}
+                  {developerApps.slice(0, 6).map((app) => {
+                    const syncState = cloudApkStatus[app.appId] || 'checking';
+                    const isSyncingThis = syncingAppId === app.appId;
+                    return (
+                      <div
+                        key={app.appId}
+                        className="p-4 flex flex-col sm:flex-row sm:items-center gap-4"
+                      >
+                        <div className="flex items-center gap-3.5 flex-1 min-w-0">
+                          <AppIcon src={app.iconDataUrl} name={app.appName} packageName={app.packageName} size="md" />
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-display font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                              {app.appName}
+                            </div>
+                            <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                              {app.packageName} · v{app.versionName} ({app.versionCode}) · {app.distributionTrack}
+                            </div>
                           </div>
                         </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isSyncingThis ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Syncing {syncProgress}%
+                            </span>
+                          ) : syncState === 'missing' ? (
+                            <button
+                              type="button"
+                              onClick={() => triggerQuickApkUpload(app)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              Upload APK
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => startEdit(app, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Update APK
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startEdit(app, false)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer whitespace-nowrap"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(app, true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          Update APK
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => startEdit(app, false)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer whitespace-nowrap"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Edit
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -402,6 +599,24 @@ export function DeveloperConsole({
               </button>
             </div>
 
+            {syncingAppId && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-4 py-3 flex items-center gap-3 text-xs text-emerald-900 dark:text-emerald-200">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-emerald-600" />
+                <span>
+                  Uploading APK to cloud storage ({syncProgress}%) so all visitors can download it...
+                </span>
+              </div>
+            )}
+
+            {!syncingAppId && missingCloudApps.length > 0 && (
+              <div className="rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Apps marked <strong>Needs APK sync</strong> were published before cloud APK hosting was enabled. Click <strong>Upload APK</strong> on any of them to make that release downloadable on all visitor devices and Netlify.
+                </span>
+              </div>
+            )}
+
             {developerApps.length === 0 ? (
               <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-10 text-center text-sm text-slate-500 dark:text-slate-400">
                 No apps published yet. Click Publish APK to upload your first Android app.
@@ -413,6 +628,7 @@ export function DeveloperConsole({
                     <tr className="border-b border-slate-200 dark:border-slate-700/80 text-xs text-slate-500 dark:text-slate-300">
                       <th className="py-3 px-4 font-medium">App</th>
                       <th className="py-3 px-4 font-medium">Version</th>
+                      <th className="py-3 px-4 font-medium">Cloud APK</th>
                       <th className="py-3 px-4 font-medium">Security</th>
                       <th className="py-3 px-4 font-medium">Distribution</th>
                       <th className="py-3 px-4 font-medium text-right">Installs</th>
@@ -421,7 +637,10 @@ export function DeveloperConsole({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-700/80">
-                    {developerApps.map((app) => (
+                    {developerApps.map((app) => {
+                      const syncState = cloudApkStatus[app.appId] || 'checking';
+                      const isSyncingThis = syncingAppId === app.appId;
+                      return (
                       <tr key={app.appId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3 min-w-[200px]">
@@ -443,6 +662,30 @@ export function DeveloperConsole({
                         <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">
                           <div>v{app.versionName}</div>
                           <div className="text-slate-500 dark:text-slate-300">code {app.versionCode}</div>
+                        </td>
+                        <td className="py-3 px-4 text-xs whitespace-nowrap">
+                          {isSyncingThis ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              {syncProgress}%
+                            </span>
+                          ) : syncState === 'cloud' || syncState === 'external' ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {syncState === 'external' ? 'External URL' : 'Cloud ready'}
+                            </span>
+                          ) : syncState === 'checking' ? (
+                            <span className="text-slate-400">Checking...</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => triggerQuickApkUpload(app)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              <CloudUpload className="w-3.5 h-3.5" />
+                              Upload APK
+                            </button>
+                          )}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <SecurityBadge app={app} compact />
@@ -507,7 +750,8 @@ export function DeveloperConsole({
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -720,23 +964,57 @@ export function DeveloperConsole({
               </div>
             </form>
 
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-3">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl p-5 space-y-4">
               <div className="space-y-1">
                 <h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   Account &amp; saved data
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Your account and published apps stay saved even when you log out. You can rename your account or manually delete it permanently below.
+                  Your account and published apps stay saved even when you log out. You can delete all your published apps or permanently delete this developer account below.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onOpenAccountSettings}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 dark:border-red-700/80 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Manage or delete account
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {developerApps.length > 0 && (
+                  confirmDeleteAllApps ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingAllApps}
+                        onClick={() => void handleDeleteAllApps()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {deletingAllApps && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Confirm delete all ({developerApps.length})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingAllApps}
+                        onClick={() => setConfirmDeleteAllApps(false)}
+                        className="px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAllApps(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-amber-300 dark:border-amber-700/80 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete all apps ({developerApps.length})
+                    </button>
+                  )
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenAccountSettings}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 dark:border-red-700/80 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Manage or delete account
+                </button>
+              </div>
             </div>
           </div>
         )}

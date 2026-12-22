@@ -25,15 +25,29 @@ service cloud.firestore {
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'shakibhasan11231@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+        (isRegisteredUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
     function isParentAppOwner(appId) {
       return isRegisteredUser() &&
         exists(/databases/$(database)/documents/apps/$(appId)) &&
         get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid;
     }
-    function isParentAppPublishedOrOwner(appId) {
+    function isParentAppOwnerOrAdmin(appId) {
+      return isParentAppOwner(appId) ||
+        (isAdmin() && exists(/databases/$(database)/documents/apps/$(appId)));
+    }
+    function isParentAppPublishedOrOwnerOrAdmin(appId) {
       return exists(/databases/$(database)/documents/apps/$(appId)) && (
         get(/databases/$(database)/documents/apps/$(appId)).data.status == 'published' ||
-        (isSignedIn() && get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid)
+        (isSignedIn() && get(/databases/$(database)/documents/apps/$(appId)).data.developerId == request.auth.uid) ||
+        isAdmin()
       );
     }
 
@@ -227,10 +241,96 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
-    // ---- Users (PII strictly isolated to owner) ----
-    match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+    function isValidApkChunk(data) {
+      return data.keys().hasAll([
+          'chunkId', 'appId', 'developerId', 'versionCode',
+          'chunkIndex', 'totalChunks', 'dataBase64', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'chunkId', 'appId', 'developerId', 'versionCode',
+          'chunkIndex', 'totalChunks', 'dataBase64', 'createdAt'
+        ]) &&
+        isValidId(data.chunkId) &&
+        isValidId(data.appId) &&
+        isValidId(data.developerId) &&
+        data.versionCode is int && data.versionCode >= 1 && data.versionCode <= 2147483647 &&
+        data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 100 &&
+        data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 100 &&
+        data.chunkIndex < data.totalChunks &&
+        data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 800000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll(['salt', 'hash', 'updatedByUid', 'updatedByEmail', 'updatedAt']) &&
+        data.keys().hasOnly(['salt', 'hash', 'updatedByUid', 'updatedByEmail', 'updatedAt']) &&
+        data.salt is string && data.salt.size() >= 16 && data.salt.size() <= 128 &&
+        data.hash is string && data.hash.size() >= 32 && data.hash.size() <= 256 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByEmail is string && data.updatedByEmail.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedByUid', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        isValidId(data.grantedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDeletedUser(data) {
+      return data.keys().hasAll(['uid', 'deletedByUid', 'reason', 'deletedAt']) &&
+        data.keys().hasOnly(['uid', 'deletedByUid', 'reason', 'deletedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.deletedByUid) &&
+        data.reason is string && data.reason.size() <= 200 &&
+        data.deletedAt is timestamp;
+    }
+
+    // ---- Admin Settings & Membership ----
+    match /adminSettings/{settingId} {
+      allow get: if isValidId(settingId) && isAdmin();
       allow list: if false;
+      allow create, update: if settingId == 'access' &&
+        isAdmin() &&
+        isValidAdminSettings(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminMember(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().grantedByUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin() && isValidId(adminId);
+    }
+
+    match /deletedUsers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidDeletedUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().deletedByUid == request.auth.uid &&
+        incoming().deletedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- Users (PII strictly isolated to owner or admin) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
@@ -249,12 +349,12 @@ service cloud.firestore {
           'displayName', 'photoURL', 'role', 'studioName',
           'website', 'supportEmail', 'updatedAt'
         ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // User's Installed Apps (tracks versions for real-time auto-update)
       match /installs/{appId} {
-        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
-        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(appId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) && existing().userId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId) &&
           isValidId(appId) &&
           isOwner(userId) &&
@@ -263,7 +363,7 @@ service cloud.firestore {
           incoming().appId == appId &&
           incoming().installedAt == request.time &&
           incoming().updatedAt == request.time &&
-          isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
         allow update: if isValidId(userId) &&
           isValidId(appId) &&
           isOwner(userId) &&
@@ -276,13 +376,13 @@ service cloud.firestore {
             'appName', 'packageName', 'installedVersionCode',
             'installedVersionName', 'updatedAt'
           ]);
-        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(appId) && (isOwner(userId) || isAdmin());
       }
 
       // User's Saved Wishlist
       match /wishlist/{appId} {
-        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
-        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow get: if isValidId(userId) && isValidId(appId) && (isOwner(userId) || isAdmin());
+        allow list: if (isOwner(userId) && existing().userId == request.auth.uid) || isAdmin();
         allow create: if isValidId(userId) &&
           isValidId(appId) &&
           isOwner(userId) &&
@@ -290,9 +390,9 @@ service cloud.firestore {
           incoming().userId == request.auth.uid &&
           incoming().appId == appId &&
           incoming().addedAt == request.time &&
-          isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
         allow update: if false;
-        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(appId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -301,10 +401,12 @@ service cloud.firestore {
       allow get: if isValidId(appId) && (
         resource == null ||
         existing().status == 'published' ||
-        (isSignedIn() && existing().developerId == request.auth.uid)
+        (isSignedIn() && existing().developerId == request.auth.uid) ||
+        isAdmin()
       );
       allow list: if existing().status == 'published' ||
-        (isSignedIn() && existing().developerId == request.auth.uid);
+        (isSignedIn() && existing().developerId == request.auth.uid) ||
+        isAdmin();
 
       allow create: if isRegisteredUser() &&
         isValidId(appId) &&
@@ -317,16 +419,14 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isSignedIn() &&
-        isValidId(appId) &&
+      allow update: if isValidId(appId) &&
         isValidApp(incoming()) &&
         incoming().appId == existing().appId &&
         incoming().developerId == existing().developerId &&
         incoming().createdAt == existing().createdAt && (
-          // Tier 1: Owner Developer editing metadata or pushing a new APK version
+          // Tier 1: Owner Developer or Admin editing metadata or pushing a new APK version
           (
-            isRegisteredUser() &&
-            existing().developerId == request.auth.uid &&
+            ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()) &&
             incoming().updatedAt == request.time &&
             incoming().installCount == existing().installCount &&
             incoming().ratingSum == existing().ratingSum &&
@@ -340,14 +440,15 @@ service cloud.firestore {
               'screenshotCount', 'isKidsFriendly', 'status', 'updatedAt'
             ])
           ) ||
-          // Tier 2a: Visitor Install action (+1 install count only)
+          // Tier 2a: Universal Visitor Install action (+1 install count only on published apps)
           (
             existing().status == 'published' &&
             incoming().installCount == existing().installCount + 1 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['installCount'])
           ) ||
-          // Tier 2b: Visitor Rating aggregate adjustment
+          // Tier 2b: Signed-in Visitor Rating aggregate adjustment
           (
+            isSignedIn() &&
             existing().status == 'published' &&
             incoming().ratingCount >= 0 &&
             incoming().ratingCount <= existing().ratingCount + 1 &&
@@ -359,23 +460,26 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isRegisteredUser() &&
-        isValidId(appId) &&
-        existing().developerId == request.auth.uid;
+      allow delete: if isValidId(appId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
 
       // Subcollection: Screenshots
       match /screenshots/{screenshotId} {
         allow get: if isValidId(appId) && isValidId(screenshotId) &&
-          isParentAppPublishedOrOwner(appId);
-        allow list: if isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
+        allow list: if isParentAppPublishedOrOwnerOrAdmin(appId);
         allow create: if isValidId(appId) &&
           isValidId(screenshotId) &&
           isValidScreenshot(incoming()) &&
           incoming().appId == appId &&
           incoming().screenshotId == screenshotId &&
-          incoming().developerId == request.auth.uid &&
-          incoming().createdAt == request.time &&
-          isParentAppOwner(appId);
+          incoming().createdAt == request.time && (
+            (incoming().developerId == request.auth.uid && isParentAppOwner(appId)) ||
+            (isAdmin() && exists(/databases/$(database)/documents/apps/$(appId)) &&
+              incoming().developerId == get(/databases/$(database)/documents/apps/$(appId)).data.developerId)
+          );
         allow update: if isValidId(appId) &&
           isValidId(screenshotId) &&
           isValidScreenshot(incoming()) &&
@@ -383,37 +487,39 @@ service cloud.firestore {
           incoming().screenshotId == existing().screenshotId &&
           incoming().developerId == existing().developerId &&
           incoming().createdAt == existing().createdAt &&
-          isParentAppOwner(appId) &&
+          isParentAppOwnerOrAdmin(appId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'orderIndex']);
         allow delete: if isValidId(appId) &&
           isValidId(screenshotId) &&
-          isParentAppOwner(appId);
+          isParentAppOwnerOrAdmin(appId);
       }
 
       // Subcollection: Immutable Version History
       match /versions/{versionId} {
         allow get: if isValidId(appId) && isValidId(versionId) &&
-          isParentAppPublishedOrOwner(appId);
-        allow list: if isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
+        allow list: if isParentAppPublishedOrOwnerOrAdmin(appId);
         allow create: if isValidId(appId) &&
           isValidId(versionId) &&
           isValidVersion(incoming()) &&
           incoming().appId == appId &&
           incoming().versionId == versionId &&
-          incoming().developerId == request.auth.uid &&
-          incoming().createdAt == request.time &&
-          isParentAppOwner(appId);
+          incoming().createdAt == request.time && (
+            (incoming().developerId == request.auth.uid && isParentAppOwner(appId)) ||
+            (isAdmin() && exists(/databases/$(database)/documents/apps/$(appId)) &&
+              incoming().developerId == get(/databases/$(database)/documents/apps/$(appId)).data.developerId)
+          );
         allow update: if false;
         allow delete: if isValidId(appId) &&
           isValidId(versionId) &&
-          isParentAppOwner(appId);
+          isParentAppOwnerOrAdmin(appId);
       }
 
       // Subcollection: Visitor Reviews (1 doc per user, reviewId == userId)
       match /reviews/{reviewId} {
         allow get: if isValidId(appId) && isValidId(reviewId) &&
-          isParentAppPublishedOrOwner(appId);
-        allow list: if isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
+        allow list: if isParentAppPublishedOrOwnerOrAdmin(appId);
         allow create: if isSignedIn() &&
           isValidId(appId) &&
           isValidId(reviewId) &&
@@ -424,7 +530,7 @@ service cloud.firestore {
           incoming().developerReply == '' &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          isParentAppPublishedOrOwner(appId);
+          isParentAppPublishedOrOwnerOrAdmin(appId);
         allow update: if isSignedIn() &&
           isValidId(appId) &&
           isValidId(reviewId) &&
@@ -441,9 +547,9 @@ service cloud.firestore {
                 'userName', 'rating', 'comment', 'updatedAt'
               ])
             ) ||
-            // App developer replies to review
+            // App developer or admin replies to review
             (
-              isParentAppOwner(appId) &&
+              isParentAppOwnerOrAdmin(appId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'developerReply', 'updatedAt'
               ])
@@ -453,25 +559,49 @@ service cloud.firestore {
           isValidId(appId) &&
           isValidId(reviewId) && (
             existing().userId == request.auth.uid ||
-            isParentAppOwner(appId)
+            isParentAppOwnerOrAdmin(appId)
           );
       }
 
-      // Subcollection: Install & Update Events (strictly readable by app owner for analytics)
+      // Subcollection: Install & Update Events (strictly readable by app owner or admin)
       match /installEvents/{eventId} {
-        allow get: if isValidId(appId) && isValidId(eventId) && isParentAppOwner(appId);
-        allow list: if isParentAppOwner(appId);
-        allow create: if isSignedIn() &&
-          isValidId(appId) &&
+        allow get: if isValidId(appId) && isValidId(eventId) && isParentAppOwnerOrAdmin(appId);
+        allow list: if isParentAppOwnerOrAdmin(appId);
+        allow create: if isValidId(appId) &&
           isValidId(eventId) &&
           isValidInstallEvent(incoming()) &&
           incoming().appId == appId &&
           incoming().eventId == eventId &&
-          incoming().userId == request.auth.uid &&
+          (
+            (isSignedIn() && incoming().userId == request.auth.uid) ||
+            (!isSignedIn() && incoming().userId.matches('^guest_[a-zA-Z0-9_\\-]{4,64}$'))
+          ) &&
           incoming().createdAt == request.time &&
-          isParentAppPublishedOrOwner(appId);
+          exists(/databases/$(database)/documents/apps/$(appId)) &&
+          get(/databases/$(database)/documents/apps/$(appId)).data.status == 'published';
         allow update: if false;
-        allow delete: if isValidId(appId) && isValidId(eventId) && isParentAppOwner(appId);
+        allow delete: if isValidId(appId) && isValidId(eventId) && isParentAppOwnerOrAdmin(appId);
+      }
+
+      // Subcollection: Chunked APK Binary Storage (readable when parent app is published)
+      match /apkChunks/{chunkId} {
+        allow get: if isValidId(appId) && isValidId(chunkId) &&
+          isParentAppPublishedOrOwnerOrAdmin(appId);
+        allow list: if isParentAppPublishedOrOwnerOrAdmin(appId);
+        allow create: if isValidId(appId) &&
+          isValidId(chunkId) &&
+          isValidApkChunk(incoming()) &&
+          incoming().appId == appId &&
+          incoming().chunkId == chunkId &&
+          incoming().createdAt == request.time && (
+            (incoming().developerId == request.auth.uid && isParentAppOwner(appId)) ||
+            (isAdmin() && exists(/databases/$(database)/documents/apps/$(appId)) &&
+              incoming().developerId == get(/databases/$(database)/documents/apps/$(appId)).data.developerId)
+          );
+        allow update: if false;
+        allow delete: if isValidId(appId) &&
+          isValidId(chunkId) &&
+          isParentAppOwnerOrAdmin(appId);
       }
     }
   }

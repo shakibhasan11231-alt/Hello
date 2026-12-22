@@ -81,6 +81,20 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface AdminMember {
+  uid: string;
+  email: string;
+  grantedByUid: string;
+  createdAt?: unknown;
+}
+
+export interface DeletedUserRecord {
+  uid: string;
+  deletedByUid: string;
+  reason: string;
+  deletedAt?: unknown;
+}
+
 export interface PublishedApp {
   appId: string;
   developerId: string;

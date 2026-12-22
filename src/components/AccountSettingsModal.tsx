@@ -6,16 +6,18 @@ interface AccountSettingsModalProps {
   open: boolean;
   profile: UserProfile;
   username: string;
+  isGoogleAccount: boolean;
   busy: boolean;
   onClose: () => void;
   onUpdateDisplayName: (displayName: string) => Promise<void>;
-  onDeleteAccount: (password: string) => Promise<string | null>;
+  onDeleteAccount: (password?: string) => Promise<string | null>;
 }
 
 export function AccountSettingsModal({
   open,
   profile,
   username,
+  isGoogleAccount,
   busy,
   onClose,
   onUpdateDisplayName,
@@ -53,14 +55,14 @@ export function AccountSettingsModal({
 
   const handleConfirmDelete = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!deletePassword) {
+    if (!isGoogleAccount && !deletePassword) {
       setDeleteError('Enter your password to permanently delete this account.');
       return;
     }
     setDeleteError('');
     setDeleting(true);
     try {
-      const err = await onDeleteAccount(deletePassword);
+      const err = await onDeleteAccount(isGoogleAccount ? undefined : deletePassword);
       if (err) {
         setDeleteError(err);
       }
@@ -68,6 +70,8 @@ export function AccountSettingsModal({
       setDeleting(false);
     }
   };
+
+  const identityLabel = isGoogleAccount ? profile.email || username : `@${username}`;
 
   return (
     <div
@@ -94,8 +98,8 @@ export function AccountSettingsModal({
               Account settings
             </h2>
           </div>
-          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
-            @{username} · Developer account
+          <p className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+            {identityLabel} · Developer account
           </p>
         </div>
 
@@ -137,7 +141,7 @@ export function AccountSettingsModal({
               Delete account &amp; data
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Manually remove your @{username} account, saved installs, wishlist, and any apps you published. This cannot be undone.
+              Manually remove your {identityLabel} account, saved installs, wishlist, and any apps you published. This cannot be undone.
             </p>
           </div>
 
@@ -152,20 +156,26 @@ export function AccountSettingsModal({
             </button>
           ) : (
             <form onSubmit={(e) => void handleConfirmDelete(e)} className="space-y-3 rounded-lg border border-red-200 dark:border-red-800/80 bg-red-50/70 dark:bg-red-950/35 p-3.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-red-900 dark:text-red-200">
-                  Confirm your password to permanently delete @{username}
-                </span>
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="w-full h-9 rounded-lg border border-red-300 dark:border-red-700/80 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500/40"
-                />
-              </label>
+              {isGoogleAccount ? (
+                <p className="text-xs font-medium text-red-900 dark:text-red-200 leading-relaxed">
+                  You will be asked to confirm with Google to permanently delete {identityLabel}.
+                </p>
+              ) : (
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-red-900 dark:text-red-200">
+                    Confirm your password to permanently delete {identityLabel}
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full h-9 rounded-lg border border-red-300 dark:border-red-700/80 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-500/40"
+                  />
+                </label>
+              )}
 
               {deleteError && (
                 <p className="text-xs text-red-700 dark:text-red-300">{deleteError}</p>
@@ -178,7 +188,11 @@ export function AccountSettingsModal({
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                 >
                   {deleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {deleting ? 'Deleting...' : 'Permanently delete'}
+                  {deleting
+                    ? 'Deleting...'
+                    : isGoogleAccount
+                      ? 'Confirm with Google & delete'
+                      : 'Permanently delete'}
                 </button>
                 <button
                   type="button"

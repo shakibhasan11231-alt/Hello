@@ -10,6 +10,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Shield,
   ShoppingBag,
   Star,
   Sun,
@@ -22,8 +23,11 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
+  googleProvider,
   reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   testConnection,
   updateFirebaseProfile,
@@ -33,6 +37,8 @@ import {
   deleteUserAccountAndData,
   ensureUserProfile,
   installOrUpdateAppInCloud,
+  isUserAccountDeleted,
+  recordPublicVisitorInstallEvent,
   subscribeDeveloperApps,
   subscribePublishedApps,
   subscribeUserInstalls,
@@ -52,6 +58,7 @@ import {
 } from './types';
 import { triggerApkDownload } from './lib/apkStorage';
 import { AccountSettingsModal } from './components/AccountSettingsModal';
+import { AdminPanel } from './components/AdminPanel';
 import { AppDetailView } from './components/AppDetailModal';
 import { AppIcon } from './components/AppIcon';
 import { AuthModal, type AuthMode, type DeveloperAuthSubmitPayload } from './components/AuthModal';
@@ -72,6 +79,7 @@ type ChartSort = 'installs' | 'rating' | 'newest';
 const THEME_KEY = 'playnova_theme';
 const LOCAL_INSTALLS_KEY = 'playnova_guest_installs';
 const LOCAL_WISHLIST_KEY = 'playnova_guest_wishlist';
+const VISITOR_DEVICE_ID_KEY = 'playnova_visitor_device_id';
 
 function loadLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -79,6 +87,20 @@ function loadLocalJson<T>(key: string, fallback: T): T {
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function getOrCreateVisitorDeviceId(): string {
+  try {
+    const existing = localStorage.getItem(VISITOR_DEVICE_ID_KEY);
+    if (existing && /^guest_[a-zA-Z0-9_-]{4,64}$/.test(existing)) {
+      return existing;
+    }
+    const next = `guest_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(VISITOR_DEVICE_ID_KEY, next);
+    return next;
+  } catch {
+    return `guest_${Date.now().toString(36)}`;
   }
 }
 
@@ -111,9 +133,14 @@ function PlayNovaShell() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const activeAuthFlowRef = useRef(false);
 
-  // Mode: Visitor Storefront vs Separate Developer Console
-  const [workspace, setWorkspace] = useState<'store' | 'developer'>('store');
+  // Mode: Visitor Storefront vs Developer Console vs Admin Panel
+  const [workspace, setWorkspace] = useState<'store' | 'developer' | 'admin'>('store');
+  const workspaceRef = useRef<'store' | 'developer' | 'admin'>('store');
+  useEffect(() => {
+    workspaceRef.current = workspace;
+  }, [workspace]);
   const [section, setSection] = useState<StoreSection>('discover');
   const [chartSort, setChartSort] = useState<ChartSort>('installs');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -172,19 +199,116 @@ function PlayNovaShell() {
     void testConnection();
   }, []);
 
-  // Hash routing for shareable app links
+  // Hash routing for shareable app links & direct QR APK downloads
+  const [pendingQrDownload, setPendingQrDownload] = useState<{
+    appId: string;
+    versionCode?: number;
+  } | null>(null);
+
   useEffect(() => {
     const readHash = () => {
-      const m = window.location.hash.match(/^#app\/([a-zA-Z0-9_-]+)$/);
-      if (m) {
-        setSelectedAppId(m[1]);
+      if (window.location.hash === '#admin') {
+        setSelectedAppId(null);
+        setWorkspace('admin');
+        return;
+      }
+      const appMatch = window.location.hash.match(/^#app\/([a-zA-Z0-9_-]+)$/);
+      if (appMatch) {
+        setSelectedAppId(appMatch[1]);
         setWorkspace('store');
+        return;
+      }
+      const dlMatch = window.location.hash.match(/^#download\/([a-zA-Z0-9_-]+)(?:\/(\d+))?$/);
+      if (dlMatch) {
+        setSelectedAppId(dlMatch[1]);
+        setWorkspace('store');
+        setPendingQrDownload({
+          appId: dlMatch[1],
+          versionCode: dlMatch[2] ? Number.parseInt(dlMatch[2], 10) : undefined,
+        });
       }
     };
     readHash();
     window.addEventListener('hashchange', readHash);
     return () => window.removeEventListener('hashchange', readHash);
   }, []);
+
+  useEffect(() => {
+    if (!pendingQrDownload) return;
+    const targetApp = publishedApps.find((a) => a.appId === pendingQrDownload.appId);
+    if (!targetApp) return;
+
+    const req = pendingQrDownload;
+    setPendingQrDownload(null);
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}#app/${targetApp.appId}`
+    );
+
+    const targetVersion = req.versionCode ?? targetApp.versionCode;
+    const runQrDownload = async () => {
+      setInstallProgress({
+        appName: targetApp.appName,
+        packageName: targetApp.packageName,
+        iconDataUrl: targetApp.iconDataUrl,
+        versionName: targetApp.versionName,
+        mode: 'install',
+        percent: 12,
+        stageLabel: 'Preparing APK download...',
+        done: false,
+      });
+      try {
+        const res = await triggerApkDownload(
+          targetApp.appId,
+          targetVersion,
+          targetApp.apkFileName,
+          targetApp.apkDownloadUrl,
+          (percent, stage) => {
+            setInstallProgress((prev) =>
+              prev ? { ...prev, percent, stageLabel: stage } : null
+            );
+          }
+        );
+        if (res === 'none') {
+          setInstallProgress(null);
+          showToast('info', 'APK binary is not available for this release yet.');
+          return;
+        }
+        const alreadyInstalled = Boolean(installs[targetApp.appId]);
+        if (firebaseUser) {
+          await installOrUpdateAppInCloud(firebaseUser.uid, targetApp, !alreadyInstalled).catch(() => {});
+        } else {
+          const visitorId = getOrCreateVisitorDeviceId();
+          const existing = localInstalls[targetApp.appId];
+          persistLocalInstalls({
+            ...localInstalls,
+            [targetApp.appId]: {
+              appId: targetApp.appId,
+              userId: visitorId,
+              appName: targetApp.appName,
+              packageName: targetApp.packageName,
+              installedVersionCode: targetApp.versionCode,
+              installedVersionName: targetApp.versionName,
+              installedAt: existing?.installedAt || new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          });
+          await recordPublicVisitorInstallEvent(targetApp, visitorId, !alreadyInstalled).catch(() => {});
+        }
+        setInstallProgress((prev) =>
+          prev ? { ...prev, percent: 100, stageLabel: 'Complete', done: true } : null
+        );
+        await new Promise((resolve) => window.setTimeout(resolve, 650));
+        setInstallProgress(null);
+        showToast('success', `Downloading ${targetApp.appName} APK...`);
+      } catch {
+        setInstallProgress(null);
+        showToast('error', 'Could not download APK right now.');
+      }
+    };
+    void runQrDownload();
+  }, [pendingQrDownload, publishedApps]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Real-time Published Apps subscription (live for ALL visitors & guests)
   useEffect(() => {
@@ -205,29 +329,44 @@ function PlayNovaShell() {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
+        if (activeAuthFlowRef.current) {
+          setAuthReady(true);
+          return;
+        }
+        const isGoogle = user.providerData.some((p) => p.providerId === 'google.com');
         const handle = authEmailToUsername(user.email);
+        const resolvedEmail = isGoogle ? (user.email || '') : (handle || user.email || '');
         try {
+          if (await isUserAccountDeleted(user.uid)) {
+            await signOut(auth);
+            setFirebaseUser(null);
+            setProfile(null);
+            showToast('error', 'This account has been deleted by an administrator.');
+            setAuthReady(true);
+            return;
+          }
           const loadedProfile = await ensureUserProfile(user.uid, {
-            displayName: user.displayName || handle || 'Guest User',
-            email: handle || user.email || '',
-            photoURL: '',
-            isGuest: true,
+            displayName: user.displayName || handle || 'Developer',
+            email: resolvedEmail,
+            photoURL: user.photoURL || '',
+            isGuest: false,
+            role: 'developer',
           });
           setProfile(loadedProfile);
-          if (loadedProfile.role === 'developer') {
+          if (loadedProfile.role === 'developer' && workspaceRef.current !== 'admin') {
             setWorkspace('developer');
           }
         } catch {
           setProfile({
             uid: user.uid,
-            displayName: user.displayName || handle || 'Guest User',
-            email: handle || user.email || '',
-            photoURL: '',
-            role: 'visitor',
+            displayName: user.displayName || handle || 'Developer',
+            email: resolvedEmail,
+            photoURL: user.photoURL || '',
+            role: 'developer',
             studioName: '',
             website: '',
             supportEmail: '',
-            isGuest: true,
+            isGuest: false,
           });
         }
       } else {
@@ -359,6 +498,7 @@ function PlayNovaShell() {
   };
 
   const handleDeveloperAuth = async (payload: DeveloperAuthSubmitPayload) => {
+    activeAuthFlowRef.current = true;
     setAuthBusy(true);
     setAuthError('');
     setProviderSetupNeeded(false);
@@ -376,6 +516,7 @@ function PlayNovaShell() {
           photoURL: '',
           isGuest: false,
           role: 'developer',
+          overwriteDisplayName: true,
         });
         setProfile(loaded);
         setAuthModalOpen(false);
@@ -384,6 +525,11 @@ function PlayNovaShell() {
       } else {
         const cred = await signInWithEmailAndPassword(auth, authEmail, payload.password);
         const user = cred.user;
+        if (await isUserAccountDeleted(user.uid)) {
+          await signOut(auth);
+          setAuthError('This account has been deleted by an administrator.');
+          return;
+        }
         const loaded = await ensureUserProfile(user.uid, {
           displayName: user.displayName || payload.username,
           email: payload.username,
@@ -427,7 +573,95 @@ function PlayNovaShell() {
         );
       }
     } finally {
+      activeAuthFlowRef.current = false;
       setAuthBusy(false);
+    }
+  };
+
+  const handleDeveloperGoogleSignIn = async () => {
+    activeAuthFlowRef.current = true;
+    setAuthBusy(true);
+    setAuthError('');
+    setProviderSetupNeeded(false);
+
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const user = cred.user;
+      if (await isUserAccountDeleted(user.uid)) {
+        await signOut(auth);
+        setAuthError('This account has been deleted by an administrator.');
+        return;
+      }
+      const loaded = await ensureUserProfile(user.uid, {
+        displayName: user.displayName || user.email?.split('@')[0] || 'Developer',
+        email: user.email || '',
+        photoURL: user.photoURL || '',
+        isGuest: false,
+        role: 'developer',
+      });
+      if (loaded.role !== 'developer') {
+        await updateUserProfile(user.uid, { role: 'developer' });
+        loaded.role = 'developer';
+      }
+      setProfile(loaded);
+      setAuthModalOpen(false);
+      setWorkspace('developer');
+      showToast('success', `Signed in to Developer Console as ${loaded.displayName}.`);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Google sign-in popup was closed before completing.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setProviderSetupNeeded(true);
+        setAuthError('Google Sign-In is not enabled in Firebase Authentication yet.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setProviderSetupNeeded(true);
+        setAuthError('This domain is not authorized in Firebase Authentication yet.');
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Popup was blocked by your browser. Please allow popups for this site and try again.');
+      } else {
+        setAuthError('Could not sign in with Google right now. Please try again.');
+      }
+    } finally {
+      activeAuthFlowRef.current = false;
+      setAuthBusy(false);
+    }
+  };
+
+  const handleAdminGoogleSignIn = async () => {
+    activeAuthFlowRef.current = true;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const user = cred.user;
+      if (await isUserAccountDeleted(user.uid)) {
+        await signOut(auth);
+        showToast('error', 'This account has been deleted by an administrator.');
+        return;
+      }
+      const loaded = await ensureUserProfile(user.uid, {
+        displayName: user.displayName || user.email?.split('@')[0] || 'Administrator',
+        email: user.email || '',
+        photoURL: user.photoURL || '',
+        isGuest: false,
+        role: 'developer',
+      });
+      setProfile(loaded);
+      setFirebaseUser(user);
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('info', 'Google sign-in popup was closed.');
+      } else if (code === 'auth/popup-blocked') {
+        showToast('error', 'Popup was blocked by your browser. Please allow popups and try again.');
+      } else {
+        showToast('error', 'Could not sign in with Google right now.');
+      }
+    } finally {
+      activeAuthFlowRef.current = false;
     }
   };
 
@@ -454,13 +688,21 @@ function PlayNovaShell() {
     }
   };
 
-  const handleDeleteAccount = async (password: string): Promise<string | null> => {
-    if (!firebaseUser || !firebaseUser.email) {
+  const handleDeleteAccount = async (password?: string): Promise<string | null> => {
+    if (!firebaseUser) {
       return 'No signed-in account found.';
     }
+    const isGoogle = firebaseUser.providerData.some((p) => p.providerId === 'google.com');
     try {
-      const credential = EmailAuthProvider.credential(firebaseUser.email, password);
-      await reauthenticateWithCredential(firebaseUser, credential);
+      if (isGoogle) {
+        await reauthenticateWithPopup(firebaseUser, googleProvider);
+      } else {
+        if (!firebaseUser.email || !password) {
+          return 'Enter your password to permanently delete this account.';
+        }
+        const credential = EmailAuthProvider.credential(firebaseUser.email, password);
+        await reauthenticateWithCredential(firebaseUser, credential);
+      }
       await deleteUserAccountAndData(firebaseUser.uid);
       await deleteUser(firebaseUser);
       setAccountModalOpen(false);
@@ -479,6 +721,9 @@ function PlayNovaShell() {
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         return 'Incorrect password. Account was not deleted.';
       }
+      if (code === 'auth/popup-closed-by-user') {
+        return 'Google confirmation was canceled. Account was not deleted.';
+      }
       if (code === 'auth/too-many-requests') {
         return 'Too many attempts. Please wait a minute and try again.';
       }
@@ -486,7 +731,7 @@ function PlayNovaShell() {
     }
   };
 
-  const handleSwitchWorkspace = async (target: 'store' | 'developer') => {
+  const handleSwitchWorkspace = async (target: 'store' | 'developer' | 'admin') => {
     setMenuOpen(false);
     if (target === 'developer') {
       if (!isRegisteredDeveloper) {
@@ -504,6 +749,11 @@ function PlayNovaShell() {
     }
     setSelectedAppId(null);
     setWorkspace(target);
+    if (target === 'admin') {
+      window.location.hash = 'admin';
+    } else if (window.location.hash === '#admin') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   };
 
   const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -511,25 +761,29 @@ function PlayNovaShell() {
   const runProgressSequence = async (
     app: PublishedApp,
     mode: 'install' | 'update',
-    commitWork: () => Promise<void>
-  ) => {
+    commitWork: (onProgress: (percent: number, stage: string) => void) => Promise<'cloud' | 'local' | 'external' | 'none'>
+  ): Promise<'cloud' | 'local' | 'external' | 'none'> => {
     setInstallProgress({
       appName: app.appName,
       packageName: app.packageName,
       iconDataUrl: app.iconDataUrl,
       versionName: app.versionName,
       mode,
-      percent: 18,
+      percent: 10,
       stageLabel: 'Preparing package...',
       done: false,
     });
-    await wait(160);
+    const dlResult = await commitWork((percent, stage) => {
+      setInstallProgress((prev) =>
+        prev ? { ...prev, percent: Math.min(95, Math.max(10, percent)), stageLabel: stage } : null
+      );
+    });
+    if (dlResult === 'none') {
+      setInstallProgress(null);
+      return 'none';
+    }
     setInstallProgress((prev) =>
-      prev ? { ...prev, percent: 52, stageLabel: mode === 'update' ? 'Downloading update...' : 'Downloading APK...' } : null
-    );
-    await commitWork();
-    setInstallProgress((prev) =>
-      prev ? { ...prev, percent: 84, stageLabel: 'Verifying SHA-256...' } : null
+      prev ? { ...prev, percent: 97, stageLabel: 'Verifying SHA-256...' } : null
     );
     await wait(220);
     setInstallProgress((prev) =>
@@ -537,20 +791,32 @@ function PlayNovaShell() {
     );
     await wait(650);
     setInstallProgress(null);
+    return dlResult;
   };
 
-  // App Install / Real-Time Update / Uninstall / Wishlist Handlers (works for visitors without login)
+  // App Install / Real-Time Update / Uninstall / Wishlist Handlers (works for universal visitors without login)
   const handleInstallApp = async (app: PublishedApp) => {
     try {
-      await runProgressSequence(app, 'install', async () => {
+      const dlResult = await runProgressSequence(app, 'install', async (onProgress) => {
+        const result = await triggerApkDownload(
+          app.appId,
+          app.versionCode,
+          app.apkFileName,
+          app.apkDownloadUrl,
+          onProgress
+        );
+        if (result === 'none') {
+          return 'none';
+        }
         if (firebaseUser) {
           await installOrUpdateAppInCloud(firebaseUser.uid, app, true);
         } else {
+          const visitorId = getOrCreateVisitorDeviceId();
           const next: Record<string, InstalledApp> = {
             ...localInstalls,
             [app.appId]: {
               appId: app.appId,
-              userId: 'guest',
+              userId: visitorId,
               appName: app.appName,
               packageName: app.packageName,
               installedVersionCode: app.versionCode,
@@ -560,19 +826,19 @@ function PlayNovaShell() {
             },
           };
           persistLocalInstalls(next);
+          await recordPublicVisitorInstallEvent(app, visitorId, true).catch(() => {});
         }
+        return result;
       });
-      const dlResult = await triggerApkDownload(
-        `${app.appId}_${app.versionCode}`,
-        app.apkFileName,
-        app.apkDownloadUrl
-      );
-      showToast(
-        'success',
-        dlResult === 'none'
-          ? `${app.appName} v${app.versionName} installed.`
-          : `Downloading ${app.appName} v${app.versionName} APK...`
-      );
+
+      if (dlResult === 'none') {
+        showToast(
+          'info',
+          `APK binary has not been uploaded for ${app.appName} yet.`
+        );
+      } else {
+        showToast('success', `Downloading ${app.appName} v${app.versionName} APK...`);
+      }
     } catch {
       setInstallProgress(null);
       showToast('error', 'Could not install app. Please try again.');
@@ -581,16 +847,27 @@ function PlayNovaShell() {
 
   const handleUpdateApp = async (app: PublishedApp) => {
     try {
-      await runProgressSequence(app, 'update', async () => {
+      const dlResult = await runProgressSequence(app, 'update', async (onProgress) => {
+        const result = await triggerApkDownload(
+          app.appId,
+          app.versionCode,
+          app.apkFileName,
+          app.apkDownloadUrl,
+          onProgress
+        );
+        if (result === 'none') {
+          return 'none';
+        }
         if (firebaseUser) {
           await installOrUpdateAppInCloud(firebaseUser.uid, app, false);
         } else {
+          const visitorId = getOrCreateVisitorDeviceId();
           const existing = localInstalls[app.appId];
           const next: Record<string, InstalledApp> = {
             ...localInstalls,
             [app.appId]: {
               appId: app.appId,
-              userId: 'guest',
+              userId: visitorId,
               appName: app.appName,
               packageName: app.packageName,
               installedVersionCode: app.versionCode,
@@ -600,19 +877,19 @@ function PlayNovaShell() {
             },
           };
           persistLocalInstalls(next);
+          await recordPublicVisitorInstallEvent(app, visitorId, false).catch(() => {});
         }
+        return result;
       });
-      const dlResult = await triggerApkDownload(
-        `${app.appId}_${app.versionCode}`,
-        app.apkFileName,
-        app.apkDownloadUrl
-      );
-      showToast(
-        'success',
-        dlResult === 'none'
-          ? `Updated ${app.appName} to v${app.versionName}.`
-          : `Downloading ${app.appName} v${app.versionName} update APK...`
-      );
+
+      if (dlResult === 'none') {
+        showToast(
+          'info',
+          `APK binary for ${app.appName} v${app.versionName} is not uploaded yet.`
+        );
+      } else {
+        showToast('success', `Downloading ${app.appName} v${app.versionName} update APK...`);
+      }
     } catch {
       setInstallProgress(null);
       showToast('error', 'Could not update app.');
@@ -673,8 +950,13 @@ function PlayNovaShell() {
     }
   };
 
+  const isGoogleAccount = Boolean(
+    firebaseUser?.providerData?.some((p) => p.providerId === 'google.com')
+  );
   const currentUsername = firebaseUser
-    ? authEmailToUsername(firebaseUser.email) || profile?.email || ''
+    ? isGoogleAccount
+      ? firebaseUser.email || profile?.email || ''
+      : authEmailToUsername(firebaseUser.email) || profile?.email || ''
     : '';
   const accountLabel = profile ? profile.displayName : '';
   const isSignedInAny = Boolean(profile && firebaseUser);
@@ -694,12 +976,12 @@ function PlayNovaShell() {
           }}
           className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {workspace === 'developer' ? 'PlayNova Console' : 'PlayNova'}
+          {workspace === 'admin' ? 'PlayNova Admin' : workspace === 'developer' ? 'PlayNova Console' : 'PlayNova'}
         </button>
 
         {/* Zone 2: Clean single-line navigation links */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          {workspace === 'developer' ? (
+          {workspace === 'developer' || workspace === 'admin' ? (
             <button
               type="button"
               onClick={() => void handleSwitchWorkspace('store')}
@@ -763,7 +1045,7 @@ function PlayNovaShell() {
                       {accountLabel}
                     </div>
                     <div className="text-[11px] font-mono text-slate-500 dark:text-slate-300 truncate">
-                      @{currentUsername} · {workspace === 'developer' ? 'Developer' : 'Visitor'}
+                      {isGoogleAccount ? currentUsername : `@${currentUsername}`} · {workspace === 'developer' ? 'Developer' : 'Store'}
                     </div>
                   </div>
 
@@ -783,6 +1065,15 @@ function PlayNovaShell() {
                   >
                     <Code2 className="w-4 h-4 shrink-0" />
                     Developer Console
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchWorkspace('admin')}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Shield className="w-4 h-4 shrink-0" />
+                    Admin Panel
                   </button>
 
                   <button
@@ -846,7 +1137,15 @@ function PlayNovaShell() {
       </header>
 
       {/* Main Content Area */}
-      {workspace === 'developer' && profile && isRegisteredDeveloper ? (
+      {workspace === 'admin' ? (
+        <AdminPanel
+          firebaseUser={firebaseUser}
+          onGoogleSignIn={handleAdminGoogleSignIn}
+          onSwitchToStore={() => void handleSwitchWorkspace('store')}
+          onViewPublicApp={openAppDetail}
+          onToast={showToast}
+        />
+      ) : workspace === 'developer' && profile && isRegisteredDeveloper ? (
         <DeveloperConsole
           profile={profile}
           developerApps={developerApps}
@@ -1191,6 +1490,13 @@ function PlayNovaShell() {
               </button>
               <button
                 type="button"
+                onClick={() => void handleSwitchWorkspace('admin')}
+                className="hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+              >
+                Admin Panel
+              </button>
+              <button
+                type="button"
                 onClick={() => setDarkMode((d) => !d)}
                 className="hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
               >
@@ -1201,11 +1507,12 @@ function PlayNovaShell() {
         </footer>
       )}
 
-      {/* Auth Modal (Developer Console Username + Password only) */}
+      {/* Auth Modal (Developer Console Google + Username/Password) */}
       <AuthModal
         open={authModalOpen}
         onClose={() => !authBusy && setAuthModalOpen(false)}
         onSubmit={handleDeveloperAuth}
+        onGoogleSignIn={handleDeveloperGoogleSignIn}
         defaultMode={authDefaultMode}
         busy={authBusy}
         error={authError}
@@ -1218,6 +1525,7 @@ function PlayNovaShell() {
           open={accountModalOpen}
           profile={profile}
           username={currentUsername}
+          isGoogleAccount={isGoogleAccount}
           busy={authBusy}
           onClose={() => setAccountModalOpen(false)}
           onUpdateDisplayName={handleUpdateDisplayName}
