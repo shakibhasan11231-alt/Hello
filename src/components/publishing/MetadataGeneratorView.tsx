@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
-  AlertCircle,
   Check,
-  Loader2,
+  FileText,
   Save,
-  Sparkles,
 } from 'lucide-react';
 import {
   DEFAULT_DATA_SAFETY,
@@ -35,7 +33,7 @@ interface MetadataGeneratorViewProps {
 export function MetadataGeneratorView({
   app,
   metadata,
-  permissions,
+  permissions: _permissions,
   defaultDeveloperName,
   defaultDeveloperEmail,
   defaultWebsite,
@@ -67,11 +65,8 @@ export function MetadataGeneratorView({
   });
   const [dataSafety, setDataSafety] = useState<DataSafetyInfo>(DEFAULT_DATA_SAFETY);
   const [sources, setSources] = useState<Record<string, FieldSourceTag>>({});
-  const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [missingReminders, setMissingReminders] = useState<string[]>([]);
 
   useEffect(() => {
     if (!app) return;
@@ -105,9 +100,9 @@ export function MetadataGeneratorView({
   if (!app) {
     return (
       <div className="rounded-lg border border-slate-200 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
-        <Sparkles className="mx-auto h-8 w-8 text-slate-400" />
+        <FileText className="mx-auto h-8 w-8 text-slate-400" />
         <p className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
-          Upload an APK or AAB to generate and edit store metadata.
+          Upload an APK or AAB to edit app listing metadata.
         </p>
         <button
           type="button"
@@ -126,83 +121,6 @@ export function MetadataGeneratorView({
       ...prev,
       [key]: String(value).trim() ? 'manual' : 'missing',
     }));
-  };
-
-  const handleGenerateAi = async () => {
-    setGenerating(true);
-    setAiError(null);
-    setMissingReminders([]);
-    try {
-      const resp = await fetch('/api/ai/generate-metadata', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appName: app.appName,
-          appLabel: app.appLabel,
-          packageName: app.packageName,
-          fileType: app.fileType,
-          versionName: app.versionName,
-          versionCode: app.versionCode,
-          minSdk: app.minSdk,
-          targetSdk: app.targetSdk,
-          supportedAbis: app.supportedAbis,
-          permissions: permissions.map((p) => p.raw),
-          sdkInfo: app.sdkInfo,
-          existingShortDescription: form.shortDescription,
-          existingFullDescription: form.fullDescription,
-          existingCategory: form.category,
-        }),
-      });
-      const json = (await resp.json()) as {
-        error?: string;
-        appTitle?: string;
-        shortDescription?: string;
-        fullDescription?: string;
-        category?: string;
-        contentRating?: string;
-        releaseNotes?: string;
-        whatsNew?: string;
-        targetAudience?: string;
-        permissionsExplanation?: string;
-        missingReminders?: string[];
-      };
-      if (!resp.ok) {
-        setAiError(json.error || 'Could not generate AI metadata.');
-        return;
-      }
-
-      setForm((prev) => ({
-        ...prev,
-        appTitle: json.appTitle || prev.appTitle,
-        shortDescription: json.shortDescription || prev.shortDescription,
-        fullDescription: json.fullDescription || prev.fullDescription,
-        category: json.category || prev.category,
-        contentRating: json.contentRating || prev.contentRating,
-        releaseNotes: json.releaseNotes || prev.releaseNotes,
-        whatsNew: json.whatsNew || prev.whatsNew,
-        targetAudience: json.targetAudience || prev.targetAudience,
-        permissionsExplanation: json.permissionsExplanation || prev.permissionsExplanation,
-      }));
-      setSources((prev) => ({
-        ...prev,
-        appTitle: 'generated',
-        shortDescription: 'generated',
-        fullDescription: 'generated',
-        category: 'generated',
-        contentRating: 'generated',
-        releaseNotes: 'generated',
-        whatsNew: 'generated',
-        targetAudience: 'generated',
-        permissionsExplanation: 'generated',
-      }));
-      if (Array.isArray(json.missingReminders)) {
-        setMissingReminders(json.missingReminders);
-      }
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Network error calling AI metadata generator.');
-    } finally {
-      setGenerating(false);
-    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -231,26 +149,13 @@ export function MetadataGeneratorView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-            Metadata Generator
+            Metadata Editor
           </h2>
           <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            Generate draft descriptions from extracted APK/AAB facts. Legal URLs, privacy declarations, and developer credentials are never invented.
+            Review and edit your app listing details, descriptions, and compliance information for PlayNova.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => void handleGenerateAi()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-          >
-            {generating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            )}
-            <span>{generating ? 'Generating…' : 'Generate AI Draft'}</span>
-          </button>
           <button
             type="submit"
             disabled={saving}
@@ -261,24 +166,6 @@ export function MetadataGeneratorView({
           </button>
         </div>
       </div>
-
-      {aiError && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{aiError}</span>
-        </div>
-      )}
-
-      {missingReminders.length > 0 && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/25 dark:text-amber-200">
-          <p className="font-semibold">Still requires manual confirmation (never auto-invented):</p>
-          <ul className="mt-1 list-disc pl-5 space-y-0.5">
-            {missingReminders.map((r, i) => (
-              <li key={i}>{r}</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {/* Basic Info */}
       <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -322,7 +209,7 @@ export function MetadataGeneratorView({
               maxLength={200}
               value={form.shortDescription}
               onChange={(e) => updateField('shortDescription', e.target.value)}
-              placeholder="Concise summary shown on store cards (max 80 chars for Google Play)"
+              placeholder="Concise summary shown on PlayNova app cards"
               className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             />
           </label>
@@ -392,7 +279,7 @@ export function MetadataGeneratorView({
           </label>
           <label className="block sm:col-span-2">
             <span className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
-              <span>Privacy Policy URL (Required by Google Play & APKPure)</span>
+              <span>Privacy Policy URL</span>
               <FieldSourceBadge source={fieldSrc('privacyPolicyUrl', form.privacyPolicyUrl)} />
             </span>
             <input

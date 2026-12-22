@@ -840,7 +840,7 @@ export function AdminPanel({
                 }}
                 publishedApps={allApps}
                 isAdminMode
-                initialSection="dashboard"
+                initialSection="upload"
               />
             )}
 

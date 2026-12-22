@@ -2,5 +2,5 @@
   "name": "PlayNova",
   "description": "Real-time Android app marketplace and developer console inspired by Google Play Store and APKPure. Upload APKs for automatic metadata extraction, publish updates live, and install with automatic update detection.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

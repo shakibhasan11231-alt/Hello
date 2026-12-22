@@ -30,7 +30,7 @@ export function PublishingHistoryView({
           Publishing History & Automation Logs
         </h2>
         <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-          Review background automation pipeline runs, retry failed jobs, and audit every store preparation event.
+          Review analysis pipeline runs, retry failed scans, and audit your PlayNova package activity.
         </p>
       </div>
 

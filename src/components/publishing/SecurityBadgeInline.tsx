@@ -60,7 +60,7 @@ export function FieldSourceBadge({ source }: { source: FieldSourceTag }) {
       cls: 'text-emerald-700 dark:text-emerald-400',
     },
     generated: {
-      label: 'AI Draft',
+      label: 'Auto',
       cls: 'text-sky-700 dark:text-sky-400',
     },
     manual: {

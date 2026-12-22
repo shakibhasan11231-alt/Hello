@@ -29,7 +29,6 @@ import {
 } from '../types';
 import { AppIcon } from './AppIcon';
 import { SecurityInspectionPanel } from './SecurityBadge';
-import { AiPrePublishDoctor, type AiFixedFields } from './AiPrePublishDoctor';
 
 interface PendingScreenshot {
   tempId: string;
@@ -373,23 +372,6 @@ export function AppPublishEditor({
   const keptShots = existingScreenshots.filter((s) => keptScreenshotIds.includes(s.screenshotId));
   const totalShots = keptShots.length + newScreenshots.length;
 
-  const handleApplyAiFixes = (fixed: AiFixedFields, appliedCount: number) => {
-    setAppName(fixed.appName);
-    setPackageName(fixed.packageName);
-    setVersionName(fixed.versionName);
-    setShortDescription(fixed.shortDescription);
-    setFullDescription(fixed.fullDescription);
-    setCategory(fixed.category);
-    setContentRating(fixed.contentRating);
-    setDistributionTrack(fixed.distributionTrack);
-    setDistributionRegions(fixed.distributionRegions);
-    setReleaseNotes(fixed.releaseNotes);
-    setIsKidsFriendly(fixed.isKidsFriendly);
-    if (appliedCount > 0) {
-      setShowOptional(true);
-    }
-  };
-
   return (
     <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
       <div className="flex items-center justify-between gap-4">
@@ -587,39 +569,6 @@ export function AppPublishEditor({
           title="Pre-publish permission risk breakdown"
         />
       )}
-
-      {/* AI Pre-Publish Doctor & Auto-Fix */}
-      <AiPrePublishDoctor
-        draft={{
-          mode,
-          focusUpdate,
-          appName,
-          packageName,
-          versionName,
-          versionCode: Math.max(1, Math.round(Number(versionCode) || 1)),
-          minSdk,
-          targetSdk,
-          apkFileName,
-          apkSizeBytes,
-          apkSha256,
-          apkDownloadUrl,
-          supportedAbis,
-          permissions,
-          shortDescription,
-          fullDescription,
-          category,
-          contentRating,
-          distributionTrack,
-          distributionRegions,
-          releaseNotes,
-          developerName,
-          isKidsFriendly,
-          screenshotCount: totalShots,
-          hasIcon: Boolean(iconDataUrl),
-        }}
-        disabled={saving || parsingApk}
-        onApplyFixes={handleApplyAiFixes}
-      />
 
       {/* Optional Listing Details (Short Description, Distribution, Screenshots from Gallery) */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-600/90 rounded-xl p-5 space-y-5">

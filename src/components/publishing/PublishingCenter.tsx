@@ -1,24 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  CheckSquare,
   FileSearch,
+  FileText,
   History,
   Image as ImageIcon,
-  Layers,
-  LayoutDashboard,
   ShieldCheck,
-  Smartphone,
-  Sparkles,
-  Store,
   UploadCloud,
 } from 'lucide-react';
 import { runDeepSecurityScan, type ExistingPackageRef } from '../../lib/deepSecurityScanner';
 import { analyzePackageFile } from '../../lib/packageAnalyzer';
-import { evaluateAllStores } from '../../lib/storeCatalog';
 import {
   DEFAULT_DATA_SAFETY,
-  isPublishingBlocked,
   PUBLISHING_CENTER_SECTIONS,
   safeJsonParse,
   type AppAssetRecord,
@@ -29,11 +22,7 @@ import {
   type PublishingCenterSection,
   type PublishingHistoryRecord,
   type PublishingJobRecord,
-  type PublishingStatus,
   type SecurityReportRecord,
-  type StoreEvaluation,
-  type StoreProfileId,
-  type StoreSubmissionRecord,
   type UploadedAppRecord,
 } from '../../publishingTypes';
 import {
@@ -47,28 +36,21 @@ import {
   saveAppMetadata,
   saveAppPermissions,
   savePublishingJob,
-  savePublishingPackage,
   saveSecurityReport,
-  saveStoreRequirement,
-  saveStoreSubmission,
   saveUploadedApp,
   subscribeAppAssetsByOwner,
   subscribeAppMetadataByOwner,
   subscribePublishingHistoryByOwner,
   subscribePublishingJobsByOwner,
   subscribeSecurityReportsByOwner,
-  subscribeStoreSubmissionsByOwner,
   subscribeUploadedApps,
 } from '../../services/publishingService';
 import { type PublishedApp, type UserProfile } from '../../types';
 import { AnalyzerView } from './AnalyzerView';
 import { AssetGeneratorView } from './AssetGeneratorView';
 import { MetadataGeneratorView } from './MetadataGeneratorView';
-import { PublishingDashboardView } from './PublishingDashboardView';
 import { PublishingHistoryView } from './PublishingHistoryView';
 import { SecurityScannerView } from './SecurityScannerView';
-import { StorePublishingView } from './StorePublishingView';
-import { StoreRequirementsView } from './StoreRequirementsView';
 import { UploadAnalyzePanel } from './UploadAnalyzePanel';
 
 interface PublishingCenterProps {
@@ -82,13 +64,8 @@ const SECTION_ICONS: Record<PublishingCenterSection['id'], typeof UploadCloud> =
   upload: UploadCloud,
   analyzer: FileSearch,
   security: ShieldCheck,
-  metadata: Sparkles,
+  metadata: FileText,
   assets: ImageIcon,
-  requirements: CheckSquare,
-  apkpure: Store,
-  google_play: Smartphone,
-  other_stores: Layers,
-  dashboard: LayoutDashboard,
   history: History,
 };
 
@@ -99,15 +76,9 @@ function createInitialPipelineSteps(): PipelineStepState[] {
     { step: 3, label: 'Extract app metadata', status: 'pending', detail: 'Manifest & resources' },
     { step: 4, label: 'Analyze application', status: 'pending', detail: 'Components, ABIs, SDKs, certs' },
     { step: 5, label: 'Run security scan', status: 'pending', detail: 'Static malware & conflict checks' },
-    { step: 6, label: 'Generate store listing', status: 'pending', detail: 'Prepare editable listing record' },
-    { step: 7, label: 'Generate graphics checklist', status: 'pending', detail: 'Icon & banner verification' },
-    { step: 8, label: 'Check marketplace requirements', status: 'pending', detail: '9 store profiles' },
-    { step: 9, label: 'Identify missing info', status: 'pending', detail: 'Flag legal/contact gaps' },
-    { step: 10, label: 'Prepare submission packages', status: 'pending', detail: 'APKPure, Play & others' },
-    { step: 11, label: 'Admin review & approval', status: 'manual', detail: 'Review before submitting' },
-    { step: 12, label: 'Submit via official portal', status: 'manual', detail: 'Authorized/manual upload' },
-    { step: 13, label: 'Track submission status', status: 'manual', detail: 'Pending / Approved / Rejected' },
-    { step: 14, label: 'Save published URLs', status: 'manual', detail: 'Store live listing links' },
+    { step: 6, label: 'Initialize listing metadata', status: 'pending', detail: 'Prepare editable listing record' },
+    { step: 7, label: 'Prepare graphics checklist', status: 'pending', detail: 'Icon & banner verification' },
+    { step: 8, label: 'Ready for PlayNova review', status: 'manual', detail: 'Review before publishing on PlayNova' },
   ];
 }
 
@@ -118,14 +89,12 @@ export function PublishingCenter({
   initialSection = 'upload',
 }: PublishingCenterProps) {
   const [section, setSection] = useState<PublishingCenterSection['id']>(initialSection);
-  const [otherStoreFocus, setOtherStoreFocus] = useState<StoreProfileId>('samsung_galaxy');
 
   const [uploadedApps, setUploadedApps] = useState<UploadedAppRecord[]>([]);
   const [metadataMap, setMetadataMap] = useState<Record<string, AppMetadataRecord>>({});
   const [assetsList, setAssetsList] = useState<AppAssetRecord[]>([]);
   const [securityReports, setSecurityReports] = useState<SecurityReportRecord[]>([]);
   const [jobs, setJobs] = useState<PublishingJobRecord[]>([]);
-  const [submissions, setSubmissions] = useState<StoreSubmissionRecord[]>([]);
   const [history, setHistory] = useState<PublishingHistoryRecord[]>([]);
 
   const [activeUploadId, setActiveUploadId] = useState<string>('');
@@ -154,7 +123,6 @@ export function PublishingCenter({
       subscribeAppAssetsByOwner(profile.uid, isAdminMode, setAssetsList),
       subscribeSecurityReportsByOwner(profile.uid, isAdminMode, setSecurityReports),
       subscribePublishingJobsByOwner(profile.uid, isAdminMode, setJobs),
-      subscribeStoreSubmissionsByOwner(profile.uid, isAdminMode, setSubmissions),
       subscribePublishingHistoryByOwner(profile.uid, isAdminMode, setHistory),
     ];
     return () => unsubs.forEach((u) => u());
@@ -188,11 +156,6 @@ export function PublishingCenter({
       }
     });
   }, [activeApp?.uploadId]);
-
-  const storeEvaluations = useMemo<StoreEvaluation[]>(() => {
-    if (!activeApp) return [];
-    return evaluateAllStores(activeApp, activeMetadata, activeAssets);
-  }, [activeApp, activeMetadata, activeAssets]);
 
   const runAutomationPipeline = async (file: File) => {
     if (!/\.(apk|aab)$/i.test(file.name)) {
@@ -405,73 +368,23 @@ export function PublishingCenter({
         }),
       };
       await saveAppMetadata(baseMeta);
-      setStep(6, 'completed', 'Metadata draft ready (click AI Draft for copy)', 80);
+      setStep(6, 'completed', 'Metadata record ready to edit', 82);
 
       // Step 7: Graphics checklist
       setStep(
         7,
         analysis.iconDataUrl ? 'completed' : 'warning',
         analysis.iconDataUrl ? 'App icon extracted; add screenshots & banner' : 'Icon missing; upload via Asset Generator',
-        84
+        92
       );
 
-      // Step 8-10: Evaluate all 9 stores and persist requirements + package summaries
-      setStep(8, 'running', 'Evaluating 9 marketplace checklists…', 88);
-      const fullAppStub = { ...appRecord } as UploadedAppRecord;
-      const metaStub = { ...baseMeta } as AppMetadataRecord;
-      const evals = evaluateAllStores(fullAppStub, metaStub, []);
-
-      let totalMissing = 0;
-      for (const ev of evals) {
-        totalMissing += ev.missingCount;
-        await saveStoreRequirement({
-          reqId: `${uploadId}_${ev.storeId}`.slice(0, 120),
-          uploadId,
-          developerId: profile.uid,
-          storeId: ev.storeId,
-          storeName: ev.storeName,
-          readinessPercent: ev.readinessPercent,
-          acceptedFormats: ev.acceptedFormats,
-          fileCompatible: ev.fileCompatible,
-          metCount: ev.metCount,
-          missingCount: ev.missingCount,
-          incompatibleCount: ev.incompatibleCount,
-          checklistJson: JSON.stringify(ev.checklist),
-        });
-        await savePublishingPackage({
-          packageId: `pkg_${uploadId}_${ev.storeId}`.slice(0, 120),
-          uploadId,
-          developerId: profile.uid,
-          storeId: ev.storeId,
-          storeName: ev.storeName,
-          fileType: analysis.fileType,
-          readinessPercent: ev.readinessPercent,
-          missingCount: ev.missingCount,
-          securityStatus: secReport.status,
-          packageStatus: secReport.blockedFromPublishing
-            ? 'blocked'
-            : ev.missingCount === 0 && ev.fileCompatible
-              ? 'ready'
-              : 'incomplete',
-          officialPortalUrl: ev.officialPortalUrl,
-          manifestSummaryJson: JSON.stringify({
-            appName: analysis.appName,
-            packageName: analysis.packageName,
-            versionName: analysis.versionName,
-            versionCode: analysis.versionCode,
-            sha256: analysis.sha256,
-          }),
-        });
-      }
-
-      setStep(8, 'completed', 'Evaluated APKPure, Google Play & 7 other stores', 92);
-      setStep(9, 'warning', `${totalMissing} missing required field(s) across stores`, 96);
+      // Step 8: Ready for PlayNova review
       setStep(
-        10,
+        8,
         secReport.blockedFromPublishing ? 'blocked' : 'completed',
         secReport.blockedFromPublishing
-          ? 'Packages blocked due to security verdict'
-          : '9 store submission packages ready to export as ZIP',
+          ? 'Blocked due to security scan verdict'
+          : 'Ready to review and publish on PlayNova',
         100
       );
 
@@ -485,7 +398,7 @@ export function PublishingCenter({
           progressPercent: 100,
           currentStep: secReport.blockedFromPublishing
             ? `Blocked: ${secReport.status}`
-            : 'Ready for developer review & ZIP package export',
+            : 'Analysis complete — ready for review',
           stepsJson: JSON.stringify(steps),
           errorLog: secReport.blockedFromPublishing ? secReport.summary : '',
           retryCount: 0,
@@ -496,7 +409,7 @@ export function PublishingCenter({
       await logPublishingHistory({
         uploadId,
         developerId: profile.uid,
-        storeId: 'all',
+        storeId: 'playnova',
         action: 'Package Analyzed & Scanned',
         actorEmail: profile.email || '',
         status: secReport.blockedFromPublishing ? 'error' : secReport.status === 'WARNING' ? 'warning' : 'success',
@@ -636,7 +549,7 @@ export function PublishingCenter({
       await logPublishingHistory({
         uploadId: activeApp.uploadId,
         developerId: activeApp.developerId,
-        storeId: 'all',
+        storeId: 'playnova',
         action: 'Security Re-Scan',
         actorEmail: profile.email || '',
         status: secReport.blockedFromPublishing ? 'error' : secReport.status === 'WARNING' ? 'warning' : 'success',
@@ -661,7 +574,7 @@ export function PublishingCenter({
     await logPublishingHistory({
       uploadId: activeApp.uploadId,
       developerId: activeApp.developerId,
-      storeId: 'all',
+      storeId: 'playnova',
       action: 'Updated Analyzed App Info',
       actorEmail: profile.email || '',
       status: 'info',
@@ -676,87 +589,11 @@ export function PublishingCenter({
     await logPublishingHistory({
       uploadId: data.uploadId,
       developerId: data.developerId,
-      storeId: 'all',
-      action: 'Saved Store Metadata',
+      storeId: 'playnova',
+      action: 'Saved Listing Metadata',
       actorEmail: profile.email || '',
       status: 'success',
       detail: `Updated metadata & compliance fields for ${data.appTitle}.`,
-    });
-  };
-
-  const handleSaveSubmission = async (
-    storeId: StoreProfileId,
-    status: PublishingStatus,
-    publishedUrl: string,
-    reviewNotes: string
-  ) => {
-    if (!activeApp) return;
-    const ev = storeEvaluations.find((e) => e.storeId === storeId);
-    if (!ev) return;
-    const reqStatus: 'ready' | 'missing' | 'incompatible' = !ev.fileCompatible
-      ? 'incompatible'
-      : ev.missingCount > 0
-        ? 'missing'
-        : 'ready';
-    await saveStoreSubmission({
-      submissionId: `sub_${activeApp.uploadId}_${storeId}`.slice(0, 120),
-      uploadId: activeApp.uploadId,
-      developerId: activeApp.developerId,
-      storeId,
-      storeName: ev.storeName,
-      appName: activeApp.appName,
-      packageName: activeApp.packageName,
-      fileType: activeApp.fileType,
-      securityStatus: activeApp.securityStatus,
-      readinessPercent: ev.readinessPercent,
-      requirementsStatus: reqStatus,
-      submissionMode: 'manual_package',
-      publishingStatus: status,
-      publishedUrl,
-      reviewNotes,
-      submittedAt: new Date().toISOString(),
-    });
-    await logPublishingHistory({
-      uploadId: activeApp.uploadId,
-      developerId: activeApp.developerId,
-      storeId,
-      action: `Submission Status: ${status.toUpperCase()}`,
-      actorEmail: profile.email || '',
-      status: status === 'published' || status === 'approved' ? 'success' : status === 'rejected' || status === 'blocked' ? 'error' : 'info',
-      detail: `${ev.storeName} updated to ${status}${publishedUrl ? ` · ${publishedUrl}` : ''}`,
-    });
-  };
-
-  const handleRecordPackagePrepared = async (ev: StoreEvaluation) => {
-    if (!activeApp) return;
-    await savePublishingPackage({
-      packageId: `pkg_${activeApp.uploadId}_${ev.storeId}`.slice(0, 120),
-      uploadId: activeApp.uploadId,
-      developerId: activeApp.developerId,
-      storeId: ev.storeId,
-      storeName: ev.storeName,
-      fileType: activeApp.fileType,
-      readinessPercent: ev.readinessPercent,
-      missingCount: ev.missingCount,
-      securityStatus: activeApp.securityStatus,
-      packageStatus: isPublishingBlocked(activeApp.securityStatus) ? 'blocked' : 'prepared',
-      officialPortalUrl: ev.officialPortalUrl,
-      manifestSummaryJson: JSON.stringify({
-        appName: activeApp.appName,
-        packageName: activeApp.packageName,
-        versionName: activeApp.versionName,
-        versionCode: activeApp.versionCode,
-        exportedAt: new Date().toISOString(),
-      }),
-    });
-    await logPublishingHistory({
-      uploadId: activeApp.uploadId,
-      developerId: activeApp.developerId,
-      storeId: ev.storeId,
-      action: 'Exported Submission Package',
-      actorEmail: profile.email || '',
-      status: 'success',
-      detail: `Downloaded ${ev.storeName} submission ZIP (${ev.readinessPercent}% ready).`,
     });
   };
 
@@ -769,7 +606,7 @@ export function PublishingCenter({
             PLAY NOVA PUBLISHING CENTER
           </p>
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
-            APK/AAB Analyzer & Multi-Store Pipeline
+            APK/AAB Analyzer & Asset Tools
           </h1>
         </div>
         {pipelineRunning && (
@@ -862,98 +699,6 @@ export function PublishingCenter({
               onSaveAsset={saveAppAsset}
               onDeleteAsset={deleteAppAsset}
               onOpenUpload={() => setSection('upload')}
-            />
-          )}
-
-          {section === 'requirements' && (
-            <StoreRequirementsView
-              app={activeApp}
-              evaluations={storeEvaluations}
-              onPrepareStore={(storeId) => {
-                if (storeId === 'apkpure') setSection('apkpure');
-                else if (storeId === 'google_play') setSection('google_play');
-                else {
-                  setOtherStoreFocus(storeId);
-                  setSection('other_stores');
-                }
-              }}
-              onOpenUpload={() => setSection('upload')}
-            />
-          )}
-
-          {section === 'apkpure' && (
-            <StorePublishingView
-              mode="apkpure"
-              app={activeApp}
-              metadata={activeMetadata}
-              permissions={activePermissions}
-              assets={activeAssets}
-              securityReport={activeSecurityReport}
-              evaluations={storeEvaluations}
-              submissions={submissions}
-              binaryFile={activeApp ? localFilesById[activeApp.uploadId] || null : null}
-              onSaveSubmission={handleSaveSubmission}
-              onRecordPackagePrepared={handleRecordPackagePrepared}
-              onOpenUpload={() => setSection('upload')}
-            />
-          )}
-
-          {section === 'google_play' && (
-            <StorePublishingView
-              mode="google_play"
-              app={activeApp}
-              metadata={activeMetadata}
-              permissions={activePermissions}
-              assets={activeAssets}
-              securityReport={activeSecurityReport}
-              evaluations={storeEvaluations}
-              submissions={submissions}
-              binaryFile={activeApp ? localFilesById[activeApp.uploadId] || null : null}
-              onSaveSubmission={handleSaveSubmission}
-              onRecordPackagePrepared={handleRecordPackagePrepared}
-              onOpenUpload={() => setSection('upload')}
-            />
-          )}
-
-          {section === 'other_stores' && (
-            <StorePublishingView
-              mode="other_stores"
-              initialStoreId={otherStoreFocus}
-              app={activeApp}
-              metadata={activeMetadata}
-              permissions={activePermissions}
-              assets={activeAssets}
-              securityReport={activeSecurityReport}
-              evaluations={storeEvaluations}
-              submissions={submissions}
-              binaryFile={activeApp ? localFilesById[activeApp.uploadId] || null : null}
-              onSaveSubmission={handleSaveSubmission}
-              onRecordPackagePrepared={handleRecordPackagePrepared}
-              onOpenUpload={() => setSection('upload')}
-            />
-          )}
-
-          {section === 'dashboard' && (
-            <PublishingDashboardView
-              uploadedApps={uploadedApps}
-              activeApp={activeApp}
-              evaluations={storeEvaluations}
-              submissions={submissions}
-              onSelectApp={(id) => setActiveUploadId(id)}
-              onAction={(action, storeId, uploadId) => {
-                if (uploadId) setActiveUploadId(uploadId);
-                if (action === 'view' || action === 'edit') setSection('analyzer');
-                else if (action === 'metadata') setSection('metadata');
-                else if (action === 'rescan') {
-                  setSection('security');
-                  void handleRescan();
-                } else if (action === 'apkpure') setSection('apkpure');
-                else if (action === 'google_play') setSection('google_play');
-                else if (action === 'other_stores') {
-                  if (storeId) setOtherStoreFocus(storeId);
-                  setSection('other_stores');
-                } else if (action === 'logs') setSection('history');
-              }}
             />
           )}
 

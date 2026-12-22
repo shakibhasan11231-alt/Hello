@@ -433,11 +433,6 @@ export interface PublishingCenterSection {
     | 'security'
     | 'metadata'
     | 'assets'
-    | 'requirements'
-    | 'apkpure'
-    | 'google_play'
-    | 'other_stores'
-    | 'dashboard'
     | 'history';
   label: string;
   shortLabel: string;
@@ -447,13 +442,8 @@ export const PUBLISHING_CENTER_SECTIONS: PublishingCenterSection[] = [
   { id: 'upload', label: 'Upload APK/AAB', shortLabel: 'Upload' },
   { id: 'analyzer', label: 'APK Analyzer', shortLabel: 'Analyzer' },
   { id: 'security', label: 'Security Scanner', shortLabel: 'Security' },
-  { id: 'metadata', label: 'Metadata Generator', shortLabel: 'Metadata' },
+  { id: 'metadata', label: 'Metadata Editor', shortLabel: 'Metadata' },
   { id: 'assets', label: 'Asset Generator', shortLabel: 'Assets' },
-  { id: 'requirements', label: 'Store Requirements', shortLabel: 'Requirements' },
-  { id: 'apkpure', label: 'APKPure Publishing', shortLabel: 'APKPure' },
-  { id: 'google_play', label: 'Google Play Publishing', shortLabel: 'Google Play' },
-  { id: 'other_stores', label: 'Other Store Publishing', shortLabel: 'Other Stores' },
-  { id: 'dashboard', label: 'Publishing Dashboard', shortLabel: 'Dashboard' },
   { id: 'history', label: 'Publishing History', shortLabel: 'History' },
 ];
 

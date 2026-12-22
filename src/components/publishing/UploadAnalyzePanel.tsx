@@ -24,7 +24,7 @@ interface UploadAnalyzePanelProps {
   activeUploadId: string;
   onSelectFile: (file: File) => void;
   onSelectApp: (uploadId: string) => void;
-  onOpenSection: (section: 'analyzer' | 'security' | 'metadata' | 'dashboard') => void;
+  onOpenSection: (section: 'analyzer' | 'security' | 'metadata' | 'assets') => void;
 }
 
 export function UploadAnalyzePanel({
@@ -53,7 +53,7 @@ export function UploadAnalyzePanel({
           Upload APK or AAB
         </h2>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Upload an Android package once. Play Nova automatically extracts manifest details, scans security, evaluates 9 marketplace checklists, and prepares submission packages.
+          Upload an Android package to automatically extract manifest details, run a local security scan, and prepare listing metadata and graphics for PlayNova.
         </p>
       </div>
 
@@ -119,7 +119,7 @@ export function UploadAnalyzePanel({
                 Automation Center Workflow
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                14-step intake, validation, security scan, and multi-store package preparation
+                8-step intake, validation, security scan, and listing preparation for PlayNova
               </p>
             </div>
             <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
@@ -192,14 +192,14 @@ export function UploadAnalyzePanel({
                 onClick={() => onOpenSection('metadata')}
                 className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Generate Metadata
+                Edit Metadata
               </button>
               <button
                 type="button"
-                onClick={() => onOpenSection('dashboard')}
+                onClick={() => onOpenSection('assets')}
                 className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Publishing Dashboard
+                Prepare Assets
               </button>
             </div>
           )}

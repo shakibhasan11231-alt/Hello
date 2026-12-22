@@ -8,18 +8,6 @@
   included_files = ["firebase-applet-config.json"]
 
 [[redirects]]
-  from = "/api/ai/review-and-fix"
-  to = "/.netlify/functions/ai-review-and-fix"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/ai/generate-metadata"
-  to = "/.netlify/functions/ai-generate-metadata"
-  status = 200
-  force = true
-
-[[redirects]]
   from = "/api/apks/*"
   to = "/.netlify/functions/apks"
   status = 200
