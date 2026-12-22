@@ -17,6 +17,7 @@ import {
   Star,
   Trash2,
   Upload,
+  Layers,
 } from 'lucide-react';
 import {
   getLocalApkBlob,
@@ -50,9 +51,15 @@ import { DownloadTrendChart } from './DownloadTrendChart';
 import { SecurityBadge } from './SecurityBadge';
 import { VersionChangelogModal } from './VersionChangelogModal';
 
+import {
+  PUBLISHING_CENTER_SECTIONS,
+  type PublishingCenterSection,
+} from '../publishingTypes';
+import { PublishingCenter } from './publishing/PublishingCenter';
+
 type CloudApkStatus = 'checking' | 'cloud' | 'external' | 'local_ready' | 'missing';
 
-type ConsoleTab = 'overview' | 'apps' | 'analytics' | 'publish' | 'reviews' | 'settings';
+type ConsoleTab = 'overview' | 'apps' | 'analytics' | 'publish' | 'reviews' | 'settings' | 'publishing_center';
 
 interface DeveloperConsoleProps {
   profile: UserProfile;
@@ -72,6 +79,7 @@ export function DeveloperConsole({
   onToast,
 }: DeveloperConsoleProps) {
   const [tab, setTab] = useState<ConsoleTab>('overview');
+  const [publishingSection, setPublishingSection] = useState<PublishingCenterSection['id']>('upload');
   const [editingApp, setEditingApp] = useState<PublishedApp | null>(null);
   const [focusUpdate, setFocusUpdate] = useState(false);
   const [selectedReviewAppId, setSelectedReviewAppId] = useState<string>('');
@@ -382,6 +390,36 @@ export function DeveloperConsole({
           })}
         </nav>
 
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="px-2 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+            Play Nova Publishing Center
+          </div>
+          <nav className="flex lg:flex-col gap-0.5 overflow-x-auto no-scrollbar">
+            {PUBLISHING_CENTER_SECTIONS.map((item) => {
+              const active = tab === 'publishing_center' && publishingSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setEditingApp(null);
+                    setPublishingSection(item.id);
+                    setTab('publishing_center');
+                  }}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
         <div className="hidden lg:block mt-auto pt-4 border-t border-slate-200 dark:border-slate-800">
           <button
             type="button"
@@ -396,7 +434,13 @@ export function DeveloperConsole({
 
       {/* Main Console Viewport */}
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
-        {tab === 'publish' ? (
+        {tab === 'publishing_center' ? (
+          <PublishingCenter
+            profile={profile}
+            publishedApps={developerApps}
+            initialSection={publishingSection}
+          />
+        ) : tab === 'publish' ? (
           <AppPublishEditor
             mode={editingApp ? 'edit' : 'create'}
             developerId={profile.uid}

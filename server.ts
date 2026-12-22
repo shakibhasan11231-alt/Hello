@@ -878,6 +878,120 @@ app.post('/api/admin/change-code', async (req: Request, res: Response) => {
   }
 });
 
+const METADATA_GEN_SCHEMA = {
+  type: 'object',
+  properties: {
+    appTitle: { type: 'string' },
+    shortDescription: { type: 'string' },
+    fullDescription: { type: 'string' },
+    category: { type: 'string', enum: [...VALID_CATEGORIES] },
+    contentRating: { type: 'string', enum: [...VALID_CONTENT_RATINGS] },
+    releaseNotes: { type: 'string' },
+    whatsNew: { type: 'string' },
+    targetAudience: { type: 'string' },
+    permissionsExplanation: { type: 'string' },
+    missingReminders: { type: 'array', items: { type: 'string' } },
+  },
+  required: [
+    'appTitle',
+    'shortDescription',
+    'fullDescription',
+    'category',
+    'contentRating',
+    'releaseNotes',
+    'whatsNew',
+    'targetAudience',
+    'permissionsExplanation',
+    'missingReminders',
+  ],
+};
+
+app.post('/api/ai/generate-metadata', async (req: Request, res: Response) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    res.status(500).json({
+      error: 'GEMINI_API_KEY is not configured. Add it in Settings > Secrets to generate AI metadata.',
+    });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const inputFacts = {
+    appName: clampText(body.appName, 120),
+    appLabel: clampText(body.appLabel, 120),
+    packageName: clampText(body.packageName, 180),
+    fileType: body.fileType === 'aab' ? 'aab' : 'apk',
+    versionName: clampText(body.versionName, 60) || '1.0.0',
+    versionCode: toSafeNumber(body.versionCode, 1, 0, 2147483647),
+    minSdk: toSafeNumber(body.minSdk, 0, 0, 100),
+    targetSdk: toSafeNumber(body.targetSdk, 0, 0, 100),
+    supportedAbis: sanitizeStringArray(body.supportedAbis, 16, 40),
+    permissions: sanitizeStringArray(body.permissions, 40, 140),
+    sdkInfo: sanitizeStringArray(body.sdkInfo, 40, 80),
+    existingShortDescription: clampText(body.existingShortDescription, 200),
+    existingFullDescription: clampText(body.existingFullDescription, 4000),
+    existingCategory: clampText(body.existingCategory, 60),
+    targetStore: clampText(body.targetStore, 60) || 'Multi-Store',
+  };
+
+  if (!inputFacts.appName && !inputFacts.packageName) {
+    res.status(400).json({ error: 'Analyze an APK or AAB file before generating store metadata.' });
+    return;
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const systemInstruction = [
+      'You are an Android app store listing specialist preparing draft metadata for Google Play, APKPure, Samsung Galaxy Store, Amazon Appstore, Huawei AppGallery, Xiaomi GetApps, OPPO, and Vivo.',
+      'Use ONLY factual information provided about the uploaded APK/AAB (app name, package name, version, permissions, SDKs, ABIs).',
+      'Write clean plain-text English copy (no markdown asterisks or headings).',
+      'Keep shortDescription concise (under 80 characters if possible, max 180).',
+      'CRITICAL: Never fabricate privacy policy URLs, developer emails, websites, copyright owners, ads declarations, or legal claims. Put reminders for missing legal/contact items into missingReminders.',
+    ].join('\n');
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      store: false,
+      system_instruction: systemInstruction,
+      input: `Generate truthful draft Android store listing metadata from these extracted APK/AAB facts:\n\n${JSON.stringify(inputFacts, null, 2)}`,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: METADATA_GEN_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text;
+    if (!rawText || !rawText.trim()) {
+      res.status(502).json({ error: 'AI returned an empty response.' });
+      return;
+    }
+
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
+    res.json({
+      appTitle: clampText(parsed.appTitle, 120) || inputFacts.appName,
+      shortDescription: clampText(parsed.shortDescription, 200),
+      fullDescription: clampText(parsed.fullDescription, 5000),
+      category: pickAllowed(parsed.category, VALID_CATEGORIES, 'Tools'),
+      contentRating: pickAllowed(parsed.contentRating, VALID_CONTENT_RATINGS, 'Everyone'),
+      releaseNotes: clampText(parsed.releaseNotes, 2000),
+      whatsNew: clampText(parsed.whatsNew, 2000),
+      targetAudience: clampText(parsed.targetAudience, 160),
+      permissionsExplanation: clampText(parsed.permissionsExplanation, 3000),
+      missingReminders: sanitizeStringArray(parsed.missingReminders, 12, 160),
+    });
+  } catch (err) {
+    const details = extractErrorDetails(err);
+    console.error('AI metadata generation error:', err);
+    res.status(details.status).json({ error: details.message });
+  }
+});
+
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 

@@ -604,5 +604,627 @@ service cloud.firestore {
           isParentAppOwnerOrAdmin(appId);
       }
     }
+
+    // ---- Play Nova Publishing Center Validators ----
+    function isSecurityStatus(s) {
+      return s in ['PENDING', 'SAFE TO REVIEW', 'WARNING', 'CRITICAL RISK', 'SCAN FAILED'];
+    }
+    function isValidUploadedApp(data) {
+      return data.keys().hasAll([
+          'uploadId', 'developerId', 'linkedAppId', 'fileType', 'fileName', 'fileSizeBytes', 'sha256',
+          'appName', 'appLabel', 'packageName', 'versionName', 'versionCode', 'minSdk', 'targetSdk',
+          'supportedAbis', 'activitiesCount', 'servicesCount', 'permissionsCount', 'dexCount', 'entryCount',
+          'signatureDetected', 'signatureSchemes', 'certSummary', 'iconDataUrl', 'securityStatus',
+          'analysisStatus', 'workflowStage', 'sdkInfo', 'fieldSourcesJson', 'analysisDetailsJson',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId', 'developerId', 'linkedAppId', 'fileType', 'fileName', 'fileSizeBytes', 'sha256',
+          'appName', 'appLabel', 'packageName', 'versionName', 'versionCode', 'minSdk', 'targetSdk',
+          'supportedAbis', 'activitiesCount', 'servicesCount', 'permissionsCount', 'dexCount', 'entryCount',
+          'signatureDetected', 'signatureSchemes', 'certSummary', 'iconDataUrl', 'securityStatus',
+          'analysisStatus', 'workflowStage', 'sdkInfo', 'fieldSourcesJson', 'analysisDetailsJson',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.linkedAppId is string && data.linkedAppId.size() <= 128 &&
+        data.fileType in ['apk', 'aab'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 240 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 5368709120 &&
+        data.sha256 is string && data.sha256.size() <= 80 &&
+        data.appName is string && data.appName.size() <= 120 &&
+        data.appLabel is string && data.appLabel.size() <= 120 &&
+        data.packageName is string && data.packageName.size() <= 180 &&
+        data.versionName is string && data.versionName.size() <= 60 &&
+        data.versionCode is int && data.versionCode >= 0 &&
+        data.minSdk is int && data.minSdk >= 0 && data.minSdk <= 100 &&
+        data.targetSdk is int && data.targetSdk >= 0 && data.targetSdk <= 100 &&
+        data.supportedAbis is list && data.supportedAbis.size() <= 16 &&
+        data.activitiesCount is int && data.activitiesCount >= 0 &&
+        data.servicesCount is int && data.servicesCount >= 0 &&
+        data.permissionsCount is int && data.permissionsCount >= 0 &&
+        data.dexCount is int && data.dexCount >= 0 &&
+        data.entryCount is int && data.entryCount >= 0 &&
+        data.signatureDetected is bool &&
+        data.signatureSchemes is list && data.signatureSchemes.size() <= 8 &&
+        data.certSummary is string && data.certSummary.size() <= 600 &&
+        data.iconDataUrl is string && data.iconDataUrl.size() <= 140000 &&
+        isSecurityStatus(data.securityStatus) &&
+        data.analysisStatus in ['analyzing', 'analyzed', 'failed'] &&
+        data.workflowStage is string && data.workflowStage.size() <= 80 &&
+        data.sdkInfo is list && data.sdkInfo.size() <= 40 &&
+        data.fieldSourcesJson is string && data.fieldSourcesJson.size() <= 6000 &&
+        data.analysisDetailsJson is string && data.analysisDetailsJson.size() <= 200000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublishingVersion(data) {
+      return data.keys().hasAll([
+          'versionRecordId', 'uploadId', 'developerId', 'packageName', 'fileType', 'fileName',
+          'fileSizeBytes', 'sha256', 'versionName', 'versionCode', 'releaseNotes', 'whatsNew',
+          'securityStatus', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'versionRecordId', 'uploadId', 'developerId', 'packageName', 'fileType', 'fileName',
+          'fileSizeBytes', 'sha256', 'versionName', 'versionCode', 'releaseNotes', 'whatsNew',
+          'securityStatus', 'createdAt'
+        ]) &&
+        isValidId(data.versionRecordId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.packageName is string && data.packageName.size() <= 180 &&
+        data.fileType in ['apk', 'aab'] &&
+        data.fileName is string && data.fileName.size() <= 240 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 &&
+        data.sha256 is string && data.sha256.size() <= 80 &&
+        data.versionName is string && data.versionName.size() <= 60 &&
+        data.versionCode is int && data.versionCode >= 0 &&
+        data.releaseNotes is string && data.releaseNotes.size() <= 2000 &&
+        data.whatsNew is string && data.whatsNew.size() <= 2000 &&
+        isSecurityStatus(data.securityStatus) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAppMetadata(data) {
+      return data.keys().hasAll([
+          'uploadId', 'developerId', 'appTitle', 'shortDescription', 'fullDescription', 'category',
+          'developerName', 'developerEmail', 'officialWebsite', 'supportUrl', 'privacyPolicyUrl',
+          'appLanguage', 'countryAvailability', 'releaseNotes', 'whatsNew', 'contentRating',
+          'adsDeclaration', 'dataSafetyJson', 'privacyInfo', 'permissionsExplanation',
+          'targetAudience', 'ageRestrictions', 'appAccessInstructions', 'copyrightInfo',
+          'fieldSourcesJson', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId', 'developerId', 'appTitle', 'shortDescription', 'fullDescription', 'category',
+          'developerName', 'developerEmail', 'officialWebsite', 'supportUrl', 'privacyPolicyUrl',
+          'appLanguage', 'countryAvailability', 'releaseNotes', 'whatsNew', 'contentRating',
+          'adsDeclaration', 'dataSafetyJson', 'privacyInfo', 'permissionsExplanation',
+          'targetAudience', 'ageRestrictions', 'appAccessInstructions', 'copyrightInfo',
+          'fieldSourcesJson', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.appTitle is string && data.appTitle.size() <= 120 &&
+        data.shortDescription is string && data.shortDescription.size() <= 200 &&
+        data.fullDescription is string && data.fullDescription.size() <= 5000 &&
+        data.category is string && data.category.size() <= 60 &&
+        data.developerName is string && data.developerName.size() <= 100 &&
+        data.developerEmail is string && data.developerEmail.size() <= 160 &&
+        data.officialWebsite is string && data.officialWebsite.size() <= 400 &&
+        data.supportUrl is string && data.supportUrl.size() <= 400 &&
+        data.privacyPolicyUrl is string && data.privacyPolicyUrl.size() <= 400 &&
+        data.appLanguage is string && data.appLanguage.size() <= 60 &&
+        data.countryAvailability is string && data.countryAvailability.size() <= 400 &&
+        data.releaseNotes is string && data.releaseNotes.size() <= 2000 &&
+        data.whatsNew is string && data.whatsNew.size() <= 2000 &&
+        data.contentRating is string && data.contentRating.size() <= 60 &&
+        data.adsDeclaration in ['unknown', 'contains_ads', 'no_ads'] &&
+        data.dataSafetyJson is string && data.dataSafetyJson.size() <= 8000 &&
+        data.privacyInfo is string && data.privacyInfo.size() <= 2000 &&
+        data.permissionsExplanation is string && data.permissionsExplanation.size() <= 3000 &&
+        data.targetAudience is string && data.targetAudience.size() <= 160 &&
+        data.ageRestrictions is string && data.ageRestrictions.size() <= 120 &&
+        data.appAccessInstructions is string && data.appAccessInstructions.size() <= 1500 &&
+        data.copyrightInfo is string && data.copyrightInfo.size() <= 300 &&
+        data.fieldSourcesJson is string && data.fieldSourcesJson.size() <= 8000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppPermissions(data) {
+      return data.keys().hasAll([
+          'uploadId', 'developerId', 'permissionsJson', 'totalCount',
+          'highRiskCount', 'moderateRiskCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId', 'developerId', 'permissionsJson', 'totalCount',
+          'highRiskCount', 'moderateRiskCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.permissionsJson is string && data.permissionsJson.size() <= 80000 &&
+        data.totalCount is int && data.totalCount >= 0 &&
+        data.highRiskCount is int && data.highRiskCount >= 0 &&
+        data.moderateRiskCount is int && data.moderateRiskCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppAsset(data) {
+      return data.keys().hasAll([
+          'assetId', 'uploadId', 'developerId', 'assetType', 'storeId', 'label',
+          'width', 'height', 'mimeType', 'source', 'imageDataUrl', 'sizeBytes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'assetId', 'uploadId', 'developerId', 'assetType', 'storeId', 'label',
+          'width', 'height', 'mimeType', 'source', 'imageDataUrl', 'sizeBytes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.assetId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.assetType in ['icon', 'feature_graphic', 'phone_screenshot', 'tablet_screenshot', 'promo_image', 'store_banner', 'preview_image'] &&
+        data.storeId is string && data.storeId.size() <= 40 &&
+        data.label is string && data.label.size() <= 120 &&
+        data.width is int && data.width >= 1 && data.width <= 8192 &&
+        data.height is int && data.height >= 1 && data.height <= 8192 &&
+        data.mimeType is string && data.mimeType.size() <= 40 &&
+        data.source in ['extracted', 'generated', 'manual'] &&
+        data.imageDataUrl is string && data.imageDataUrl.size() <= 260000 &&
+        data.sizeBytes is int && data.sizeBytes >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityReport(data) {
+      return data.keys().hasAll([
+          'reportId', 'uploadId', 'developerId', 'status', 'riskScore', 'blockedFromPublishing',
+          'summary', 'checksJson', 'suspiciousUrlsJson', 'codePatternsJson', 'certificateInfoJson',
+          'duplicateConflictJson', 'scannedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reportId', 'uploadId', 'developerId', 'status', 'riskScore', 'blockedFromPublishing',
+          'summary', 'checksJson', 'suspiciousUrlsJson', 'codePatternsJson', 'certificateInfoJson',
+          'duplicateConflictJson', 'scannedAt'
+        ]) &&
+        isValidId(data.reportId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.status in ['SAFE TO REVIEW', 'WARNING', 'CRITICAL RISK', 'SCAN FAILED'] &&
+        data.riskScore is int && data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.blockedFromPublishing is bool &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        data.checksJson is string && data.checksJson.size() <= 80000 &&
+        data.suspiciousUrlsJson is string && data.suspiciousUrlsJson.size() <= 25000 &&
+        data.codePatternsJson is string && data.codePatternsJson.size() <= 35000 &&
+        data.certificateInfoJson is string && data.certificateInfoJson.size() <= 12000 &&
+        data.duplicateConflictJson is string && data.duplicateConflictJson.size() <= 6000 &&
+        data.scannedAt is timestamp;
+    }
+
+    function isValidStoreRequirement(data) {
+      return data.keys().hasAll([
+          'reqId', 'uploadId', 'developerId', 'storeId', 'storeName', 'readinessPercent',
+          'acceptedFormats', 'fileCompatible', 'metCount', 'missingCount', 'incompatibleCount',
+          'checklistJson', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reqId', 'uploadId', 'developerId', 'storeId', 'storeName', 'readinessPercent',
+          'acceptedFormats', 'fileCompatible', 'metCount', 'missingCount', 'incompatibleCount',
+          'checklistJson', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reqId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.storeId is string && data.storeId.size() <= 40 &&
+        data.storeName is string && data.storeName.size() <= 80 &&
+        data.readinessPercent is int && data.readinessPercent >= 0 && data.readinessPercent <= 100 &&
+        data.acceptedFormats is list && data.acceptedFormats.size() <= 5 &&
+        data.fileCompatible is bool &&
+        data.metCount is int && data.metCount >= 0 &&
+        data.missingCount is int && data.missingCount >= 0 &&
+        data.incompatibleCount is int && data.incompatibleCount >= 0 &&
+        data.checklistJson is string && data.checklistJson.size() <= 50000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublishingPackage(data) {
+      return data.keys().hasAll([
+          'packageId', 'uploadId', 'developerId', 'storeId', 'storeName', 'fileType',
+          'readinessPercent', 'missingCount', 'securityStatus', 'packageStatus',
+          'officialPortalUrl', 'manifestSummaryJson', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'packageId', 'uploadId', 'developerId', 'storeId', 'storeName', 'fileType',
+          'readinessPercent', 'missingCount', 'securityStatus', 'packageStatus',
+          'officialPortalUrl', 'manifestSummaryJson', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.packageId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.storeId is string && data.storeId.size() <= 40 &&
+        data.storeName is string && data.storeName.size() <= 80 &&
+        data.fileType in ['apk', 'aab'] &&
+        data.readinessPercent is int && data.readinessPercent >= 0 && data.readinessPercent <= 100 &&
+        data.missingCount is int && data.missingCount >= 0 &&
+        isSecurityStatus(data.securityStatus) &&
+        data.packageStatus in ['ready', 'incomplete', 'blocked', 'prepared'] &&
+        data.officialPortalUrl is string && data.officialPortalUrl.size() <= 400 &&
+        data.manifestSummaryJson is string && data.manifestSummaryJson.size() <= 25000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublishingJob(data) {
+      return data.keys().hasAll([
+          'jobId', 'uploadId', 'developerId', 'jobType', 'status', 'progressPercent',
+          'currentStep', 'stepsJson', 'errorLog', 'retryCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'jobId', 'uploadId', 'developerId', 'jobType', 'status', 'progressPercent',
+          'currentStep', 'stepsJson', 'errorLog', 'retryCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.jobId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.jobType is string && data.jobType.size() <= 60 &&
+        data.status in ['queued', 'running', 'completed', 'failed', 'blocked'] &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        data.currentStep is string && data.currentStep.size() <= 160 &&
+        data.stepsJson is string && data.stepsJson.size() <= 40000 &&
+        data.errorLog is string && data.errorLog.size() <= 4000 &&
+        data.retryCount is int && data.retryCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSubmission(data) {
+      return data.keys().hasAll([
+          'submissionId', 'uploadId', 'developerId', 'storeId', 'storeName', 'appName',
+          'packageName', 'fileType', 'securityStatus', 'readinessPercent', 'requirementsStatus',
+          'submissionMode', 'publishingStatus', 'publishedUrl', 'reviewNotes', 'submittedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'submissionId', 'uploadId', 'developerId', 'storeId', 'storeName', 'appName',
+          'packageName', 'fileType', 'securityStatus', 'readinessPercent', 'requirementsStatus',
+          'submissionMode', 'publishingStatus', 'publishedUrl', 'reviewNotes', 'submittedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.submissionId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.storeId is string && data.storeId.size() <= 40 &&
+        data.storeName is string && data.storeName.size() <= 80 &&
+        data.appName is string && data.appName.size() <= 120 &&
+        data.packageName is string && data.packageName.size() <= 180 &&
+        data.fileType in ['apk', 'aab'] &&
+        isSecurityStatus(data.securityStatus) &&
+        data.readinessPercent is int && data.readinessPercent >= 0 && data.readinessPercent <= 100 &&
+        data.requirementsStatus in ['ready', 'missing', 'incompatible'] &&
+        data.submissionMode in ['manual_package', 'playnova_internal', 'api_integration'] &&
+        data.publishingStatus in ['draft', 'pending', 'approved', 'rejected', 'published', 'blocked'] &&
+        data.publishedUrl is string && data.publishedUrl.size() <= 500 &&
+        data.reviewNotes is string && data.reviewNotes.size() <= 2000 &&
+        data.submittedAt is string && data.submittedAt.size() <= 60 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublishingHistory(data) {
+      return data.keys().hasAll([
+          'historyId', 'uploadId', 'developerId', 'storeId', 'action',
+          'actorEmail', 'status', 'detail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'historyId', 'uploadId', 'developerId', 'storeId', 'action',
+          'actorEmail', 'status', 'detail', 'createdAt'
+        ]) &&
+        isValidId(data.historyId) &&
+        isValidId(data.uploadId) &&
+        isValidId(data.developerId) &&
+        data.storeId is string && data.storeId.size() <= 40 &&
+        data.action is string && data.action.size() <= 120 &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        data.status in ['info', 'success', 'warning', 'error'] &&
+        data.detail is string && data.detail.size() <= 1200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDeveloperProfileExt(data) {
+      return data.keys().hasAll([
+          'uid', 'developerName', 'developerEmail', 'companyName', 'officialWebsite',
+          'supportUrl', 'privacyPolicyUrl', 'defaultLanguage', 'defaultCountries',
+          'copyrightNotice', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'developerName', 'developerEmail', 'companyName', 'officialWebsite',
+          'supportUrl', 'privacyPolicyUrl', 'defaultLanguage', 'defaultCountries',
+          'copyrightNotice', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.developerName is string && data.developerName.size() <= 100 &&
+        data.developerEmail is string && data.developerEmail.size() <= 160 &&
+        data.companyName is string && data.companyName.size() <= 120 &&
+        data.officialWebsite is string && data.officialWebsite.size() <= 400 &&
+        data.supportUrl is string && data.supportUrl.size() <= 400 &&
+        data.privacyPolicyUrl is string && data.privacyPolicyUrl.size() <= 400 &&
+        data.defaultLanguage is string && data.defaultLanguage.size() <= 60 &&
+        data.defaultCountries is string && data.defaultCountries.size() <= 400 &&
+        data.copyrightNotice is string && data.copyrightNotice.size() <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Play Nova Publishing Center Collections ----
+    match /uploaded_apps/{uploadId} {
+      allow get: if isValidId(uploadId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(uploadId) &&
+        isValidUploadedApp(incoming()) &&
+        incoming().uploadId == uploadId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uploadId) &&
+        isValidUploadedApp(incoming()) &&
+        incoming().uploadId == existing().uploadId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(uploadId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /app_versions/{versionRecordId} {
+      allow get: if isValidId(versionRecordId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(versionRecordId) &&
+        isValidPublishingVersion(incoming()) &&
+        incoming().versionRecordId == versionRecordId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(versionRecordId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /app_metadata/{uploadId} {
+      allow get: if isValidId(uploadId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(uploadId) &&
+        isValidAppMetadata(incoming()) &&
+        incoming().uploadId == uploadId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uploadId) &&
+        isValidAppMetadata(incoming()) &&
+        incoming().uploadId == existing().uploadId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(uploadId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /app_permissions/{uploadId} {
+      allow get: if isValidId(uploadId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(uploadId) &&
+        isValidAppPermissions(incoming()) &&
+        incoming().uploadId == uploadId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uploadId) &&
+        isValidAppPermissions(incoming()) &&
+        incoming().uploadId == existing().uploadId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(uploadId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /app_assets/{assetId} {
+      allow get: if isValidId(assetId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(assetId) &&
+        isValidAppAsset(incoming()) &&
+        incoming().assetId == assetId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(assetId) &&
+        isValidAppAsset(incoming()) &&
+        incoming().assetId == existing().assetId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(assetId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /security_reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(reportId) &&
+        isValidSecurityReport(incoming()) &&
+        incoming().reportId == reportId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().scannedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reportId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /store_requirements/{reqId} {
+      allow get: if isValidId(reqId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(reqId) &&
+        isValidStoreRequirement(incoming()) &&
+        incoming().reqId == reqId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reqId) &&
+        isValidStoreRequirement(incoming()) &&
+        incoming().reqId == existing().reqId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(reqId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /publishing_packages/{packageId} {
+      allow get: if isValidId(packageId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(packageId) &&
+        isValidPublishingPackage(incoming()) &&
+        incoming().packageId == packageId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(packageId) &&
+        isValidPublishingPackage(incoming()) &&
+        incoming().packageId == existing().packageId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(packageId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /publishing_jobs/{jobId} {
+      allow get: if isValidId(jobId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(jobId) &&
+        isValidPublishingJob(incoming()) &&
+        incoming().jobId == jobId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(jobId) &&
+        isValidPublishingJob(incoming()) &&
+        incoming().jobId == existing().jobId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+      allow delete: if isValidId(jobId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /store_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        resource == null ||
+        (isRegisteredUser() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(submissionId) &&
+        isValidStoreSubmission(incoming()) &&
+        incoming().submissionId == submissionId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !(incoming().securityStatus in ['CRITICAL RISK', 'SCAN FAILED'] && incoming().publishingStatus in ['approved', 'published']);
+      allow update: if isValidId(submissionId) &&
+        isValidStoreSubmission(incoming()) &&
+        incoming().submissionId == existing().submissionId &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()) &&
+        !(incoming().securityStatus in ['CRITICAL RISK', 'SCAN FAILED'] && incoming().publishingStatus in ['approved', 'published']);
+      allow delete: if isValidId(submissionId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /publishing_history/{historyId} {
+      allow get: if isValidId(historyId) && (
+        (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin();
+      allow create: if isRegisteredUser() &&
+        isValidId(historyId) &&
+        isValidPublishingHistory(incoming()) &&
+        incoming().historyId == historyId &&
+        incoming().developerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(historyId) &&
+        ((isRegisteredUser() && existing().developerId == request.auth.uid) || isAdmin());
+    }
+
+    match /developer_profiles/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) &&
+        isOwner(uid) &&
+        isRegisteredUser() &&
+        isValidDeveloperProfileExt(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) &&
+        isRegisteredUser() &&
+        isValidDeveloperProfileExt(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(uid) || isAdmin());
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
   }
 }

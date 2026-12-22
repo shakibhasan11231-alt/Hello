@@ -42,8 +42,9 @@ import {
 } from '../types';
 import { AppIcon } from './AppIcon';
 import { AppPublishEditor } from './AppPublishEditor';
+import { PublishingCenter } from './publishing/PublishingCenter';
 
-type AdminTab = 'overview' | 'users' | 'apps' | 'security';
+type AdminTab = 'overview' | 'users' | 'apps' | 'publishing_center' | 'security';
 type UserRoleFilter = 'all' | 'developer' | 'visitor';
 type AppStatusFilter = 'all' | 'published' | 'draft';
 
@@ -611,6 +612,7 @@ export function AdminPanel({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'users', label: `Users (${allUsers.length})`, icon: Users },
     { id: 'apps', label: `Apps (${allApps.length})`, icon: Package },
+    { id: 'publishing_center', label: 'Publishing Center', icon: ShieldCheck },
     { id: 'security', label: 'Access Code', icon: KeyRound },
   ];
 
@@ -821,6 +823,25 @@ export function AdminPanel({
               <div className="max-w-5xl rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-700 dark:text-red-300">
                 {dataError}
               </div>
+            )}
+
+            {tab === 'publishing_center' && firebaseUser && (
+              <PublishingCenter
+                profile={{
+                  uid: firebaseUser.uid,
+                  displayName: firebaseUser.displayName || 'PlayNova Admin',
+                  email: firebaseUser.email || '',
+                  photoURL: firebaseUser.photoURL || '',
+                  role: 'developer',
+                  studioName: 'PlayNova Admin',
+                  website: '',
+                  supportEmail: firebaseUser.email || '',
+                  isGuest: false,
+                }}
+                publishedApps={allApps}
+                isAdminMode
+                initialSection="dashboard"
+              />
             )}
 
             {tab === 'overview' && (

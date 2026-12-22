@@ -216,6 +216,335 @@
         "deletedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "deletedByUid", "reason", "deletedAt"]
+    },
+    "UploadedApp": {
+      "title": "UploadedApp",
+      "description": "Analyzed APK or AAB package uploaded into the Play Nova Publishing Center.",
+      "type": "object",
+      "properties": {
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedAppId": { "type": "string", "maxLength": 128 },
+        "fileType": { "type": "string", "enum": ["apk", "aab"] },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "fileSizeBytes": { "type": "integer" },
+        "sha256": { "type": "string", "maxLength": 80 },
+        "appName": { "type": "string", "maxLength": 120 },
+        "appLabel": { "type": "string", "maxLength": 120 },
+        "packageName": { "type": "string", "maxLength": 180 },
+        "versionName": { "type": "string", "maxLength": 60 },
+        "versionCode": { "type": "integer" },
+        "minSdk": { "type": "integer" },
+        "targetSdk": { "type": "integer" },
+        "supportedAbis": { "type": "array" },
+        "activitiesCount": { "type": "integer" },
+        "servicesCount": { "type": "integer" },
+        "permissionsCount": { "type": "integer" },
+        "dexCount": { "type": "integer" },
+        "entryCount": { "type": "integer" },
+        "signatureDetected": { "type": "boolean" },
+        "signatureSchemes": { "type": "array" },
+        "certSummary": { "type": "string", "maxLength": 600 },
+        "iconDataUrl": { "type": "string", "maxLength": 140000 },
+        "securityStatus": { "type": "string", "enum": ["PENDING", "SAFE TO REVIEW", "WARNING", "CRITICAL RISK", "SCAN FAILED"] },
+        "analysisStatus": { "type": "string", "enum": ["analyzing", "analyzed", "failed"] },
+        "workflowStage": { "type": "string", "maxLength": 80 },
+        "sdkInfo": { "type": "array" },
+        "fieldSourcesJson": { "type": "string", "maxLength": 6000 },
+        "analysisDetailsJson": { "type": "string", "maxLength": 200000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uploadId", "developerId", "linkedAppId", "fileType", "fileName", "fileSizeBytes", "sha256",
+        "appName", "appLabel", "packageName", "versionName", "versionCode", "minSdk", "targetSdk",
+        "supportedAbis", "activitiesCount", "servicesCount", "permissionsCount", "dexCount", "entryCount",
+        "signatureDetected", "signatureSchemes", "certSummary", "iconDataUrl", "securityStatus",
+        "analysisStatus", "workflowStage", "sdkInfo", "fieldSourcesJson", "analysisDetailsJson",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PublishingAppVersion": {
+      "title": "PublishingAppVersion",
+      "description": "Version ledger for APK/AAB uploads tracked across multi-store publishing.",
+      "type": "object",
+      "properties": {
+        "versionRecordId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageName": { "type": "string", "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["apk", "aab"] },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "fileSizeBytes": { "type": "integer" },
+        "sha256": { "type": "string", "maxLength": 80 },
+        "versionName": { "type": "string", "maxLength": 60 },
+        "versionCode": { "type": "integer" },
+        "releaseNotes": { "type": "string", "maxLength": 2000 },
+        "whatsNew": { "type": "string", "maxLength": 2000 },
+        "securityStatus": { "type": "string", "enum": ["PENDING", "SAFE TO REVIEW", "WARNING", "CRITICAL RISK", "SCAN FAILED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionRecordId", "uploadId", "developerId", "packageName", "fileType", "fileName",
+        "fileSizeBytes", "sha256", "versionName", "versionCode", "releaseNotes", "whatsNew",
+        "securityStatus", "createdAt"
+      ]
+    },
+    "AppMetadataRecord": {
+      "title": "AppMetadataRecord",
+      "description": "Editable multi-store listing metadata, release copy, and compliance declarations.",
+      "type": "object",
+      "properties": {
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "appTitle": { "type": "string", "maxLength": 120 },
+        "shortDescription": { "type": "string", "maxLength": 200 },
+        "fullDescription": { "type": "string", "maxLength": 5000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "developerName": { "type": "string", "maxLength": 100 },
+        "developerEmail": { "type": "string", "maxLength": 160 },
+        "officialWebsite": { "type": "string", "maxLength": 400 },
+        "supportUrl": { "type": "string", "maxLength": 400 },
+        "privacyPolicyUrl": { "type": "string", "maxLength": 400 },
+        "appLanguage": { "type": "string", "maxLength": 60 },
+        "countryAvailability": { "type": "string", "maxLength": 400 },
+        "releaseNotes": { "type": "string", "maxLength": 2000 },
+        "whatsNew": { "type": "string", "maxLength": 2000 },
+        "contentRating": { "type": "string", "maxLength": 60 },
+        "adsDeclaration": { "type": "string", "enum": ["unknown", "contains_ads", "no_ads"] },
+        "dataSafetyJson": { "type": "string", "maxLength": 8000 },
+        "privacyInfo": { "type": "string", "maxLength": 2000 },
+        "permissionsExplanation": { "type": "string", "maxLength": 3000 },
+        "targetAudience": { "type": "string", "maxLength": 160 },
+        "ageRestrictions": { "type": "string", "maxLength": 120 },
+        "appAccessInstructions": { "type": "string", "maxLength": 1500 },
+        "copyrightInfo": { "type": "string", "maxLength": 300 },
+        "fieldSourcesJson": { "type": "string", "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uploadId", "developerId", "appTitle", "shortDescription", "fullDescription", "category",
+        "developerName", "developerEmail", "officialWebsite", "supportUrl", "privacyPolicyUrl",
+        "appLanguage", "countryAvailability", "releaseNotes", "whatsNew", "contentRating",
+        "adsDeclaration", "dataSafetyJson", "privacyInfo", "permissionsExplanation",
+        "targetAudience", "ageRestrictions", "appAccessInstructions", "copyrightInfo",
+        "fieldSourcesJson", "createdAt", "updatedAt"
+      ]
+    },
+    "AppPermissionsRecord": {
+      "title": "AppPermissionsRecord",
+      "description": "Extracted Android permissions with risk classification and developer justification.",
+      "type": "object",
+      "properties": {
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "permissionsJson": { "type": "string", "maxLength": 80000 },
+        "totalCount": { "type": "integer" },
+        "highRiskCount": { "type": "integer" },
+        "moderateRiskCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uploadId", "developerId", "permissionsJson", "totalCount", "highRiskCount", "moderateRiskCount", "createdAt", "updatedAt"]
+    },
+    "AppAssetRecord": {
+      "title": "AppAssetRecord",
+      "description": "Extracted, generated, or manually uploaded store graphics asset.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetType": { "type": "string", "enum": ["icon", "feature_graphic", "phone_screenshot", "tablet_screenshot", "promo_image", "store_banner", "preview_image"] },
+        "storeId": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 120 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "source": { "type": "string", "enum": ["extracted", "generated", "manual"] },
+        "imageDataUrl": { "type": "string", "maxLength": 260000 },
+        "sizeBytes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "assetId", "uploadId", "developerId", "assetType", "storeId", "label",
+        "width", "height", "mimeType", "source", "imageDataUrl", "sizeBytes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SecurityReportRecord": {
+      "title": "SecurityReportRecord",
+      "description": "Real static security scan report for an uploaded APK/AAB file.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["SAFE TO REVIEW", "WARNING", "CRITICAL RISK", "SCAN FAILED"] },
+        "riskScore": { "type": "integer" },
+        "blockedFromPublishing": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "checksJson": { "type": "string", "maxLength": 80000 },
+        "suspiciousUrlsJson": { "type": "string", "maxLength": 25000 },
+        "codePatternsJson": { "type": "string", "maxLength": 35000 },
+        "certificateInfoJson": { "type": "string", "maxLength": 12000 },
+        "duplicateConflictJson": { "type": "string", "maxLength": 6000 },
+        "scannedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId", "uploadId", "developerId", "status", "riskScore", "blockedFromPublishing",
+        "summary", "checksJson", "suspiciousUrlsJson", "codePatternsJson", "certificateInfoJson",
+        "duplicateConflictJson", "scannedAt"
+      ]
+    },
+    "StoreRequirementRecord": {
+      "title": "StoreRequirementRecord",
+      "description": "Evaluated store-specific checklist and compatibility snapshot.",
+      "type": "object",
+      "properties": {
+        "reqId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 40 },
+        "storeName": { "type": "string", "maxLength": 80 },
+        "readinessPercent": { "type": "integer" },
+        "acceptedFormats": { "type": "array" },
+        "fileCompatible": { "type": "boolean" },
+        "metCount": { "type": "integer" },
+        "missingCount": { "type": "integer" },
+        "incompatibleCount": { "type": "integer" },
+        "checklistJson": { "type": "string", "maxLength": 50000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reqId", "uploadId", "developerId", "storeId", "storeName", "readinessPercent",
+        "acceptedFormats", "fileCompatible", "metCount", "missingCount", "incompatibleCount",
+        "checklistJson", "createdAt", "updatedAt"
+      ]
+    },
+    "PublishingPackageRecord": {
+      "title": "PublishingPackageRecord",
+      "description": "Prepared store submission package metadata (downloadable as ZIP bundle).",
+      "type": "object",
+      "properties": {
+        "packageId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 40 },
+        "storeName": { "type": "string", "maxLength": 80 },
+        "fileType": { "type": "string", "enum": ["apk", "aab"] },
+        "readinessPercent": { "type": "integer" },
+        "missingCount": { "type": "integer" },
+        "securityStatus": { "type": "string", "enum": ["PENDING", "SAFE TO REVIEW", "WARNING", "CRITICAL RISK", "SCAN FAILED"] },
+        "packageStatus": { "type": "string", "enum": ["ready", "incomplete", "blocked", "prepared"] },
+        "officialPortalUrl": { "type": "string", "maxLength": 400 },
+        "manifestSummaryJson": { "type": "string", "maxLength": 25000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "packageId", "uploadId", "developerId", "storeId", "storeName", "fileType",
+        "readinessPercent", "missingCount", "securityStatus", "packageStatus",
+        "officialPortalUrl", "manifestSummaryJson", "createdAt", "updatedAt"
+      ]
+    },
+    "PublishingJobRecord": {
+      "title": "PublishingJobRecord",
+      "description": "Automation pipeline job record tracking step-by-step progress and errors.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobType": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["queued", "running", "completed", "failed", "blocked"] },
+        "progressPercent": { "type": "integer" },
+        "currentStep": { "type": "string", "maxLength": 160 },
+        "stepsJson": { "type": "string", "maxLength": 40000 },
+        "errorLog": { "type": "string", "maxLength": 4000 },
+        "retryCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "jobId", "uploadId", "developerId", "jobType", "status", "progressPercent",
+        "currentStep", "stepsJson", "errorLog", "retryCount", "createdAt", "updatedAt"
+      ]
+    },
+    "StoreSubmissionRecord": {
+      "title": "StoreSubmissionRecord",
+      "description": "Per-store submission tracking record including honest status and published URL.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 40 },
+        "storeName": { "type": "string", "maxLength": 80 },
+        "appName": { "type": "string", "maxLength": 120 },
+        "packageName": { "type": "string", "maxLength": 180 },
+        "fileType": { "type": "string", "enum": ["apk", "aab"] },
+        "securityStatus": { "type": "string", "enum": ["PENDING", "SAFE TO REVIEW", "WARNING", "CRITICAL RISK", "SCAN FAILED"] },
+        "readinessPercent": { "type": "integer" },
+        "requirementsStatus": { "type": "string", "enum": ["ready", "missing", "incompatible"] },
+        "submissionMode": { "type": "string", "enum": ["manual_package", "playnova_internal", "api_integration"] },
+        "publishingStatus": { "type": "string", "enum": ["draft", "pending", "approved", "rejected", "published", "blocked"] },
+        "publishedUrl": { "type": "string", "maxLength": 500 },
+        "reviewNotes": { "type": "string", "maxLength": 2000 },
+        "submittedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "submissionId", "uploadId", "developerId", "storeId", "storeName", "appName",
+        "packageName", "fileType", "securityStatus", "readinessPercent", "requirementsStatus",
+        "submissionMode", "publishingStatus", "publishedUrl", "reviewNotes", "submittedAt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PublishingHistoryRecord": {
+      "title": "PublishingHistoryRecord",
+      "description": "Immutable audit log entry for Publishing Center actions and automation steps.",
+      "type": "object",
+      "properties": {
+        "historyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "maxLength": 120 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+        "detail": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["historyId", "uploadId", "developerId", "storeId", "action", "actorEmail", "status", "detail", "createdAt"]
+    },
+    "DeveloperProfileExtended": {
+      "title": "DeveloperProfileExtended",
+      "description": "Reusable developer contact and publishing defaults for multi-store submissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerName": { "type": "string", "maxLength": 100 },
+        "developerEmail": { "type": "string", "maxLength": 160 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "officialWebsite": { "type": "string", "maxLength": 400 },
+        "supportUrl": { "type": "string", "maxLength": 400 },
+        "privacyPolicyUrl": { "type": "string", "maxLength": 400 },
+        "defaultLanguage": { "type": "string", "maxLength": 60 },
+        "defaultCountries": { "type": "string", "maxLength": 400 },
+        "copyrightNotice": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "developerName", "developerEmail", "companyName", "officialWebsite",
+        "supportUrl", "privacyPolicyUrl", "defaultLanguage", "defaultCountries",
+        "copyrightNotice", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -266,6 +595,54 @@
     "/deletedUsers/{userId}": {
       "schema": { "$ref": "DeletedUser" },
       "description": "Tombstone records for admin-deleted user accounts."
+    },
+    "/uploaded_apps/{uploadId}": {
+      "schema": { "$ref": "UploadedApp" },
+      "description": "Owner/admin isolated APK and AAB uploads analyzed by the Publishing Center."
+    },
+    "/app_versions/{versionRecordId}": {
+      "schema": { "$ref": "PublishingAppVersion" },
+      "description": "Immutable version history across uploaded APK/AAB packages."
+    },
+    "/app_metadata/{uploadId}": {
+      "schema": { "$ref": "AppMetadataRecord" },
+      "description": "Store listing copy, contact details, and compliance declarations."
+    },
+    "/app_permissions/{uploadId}": {
+      "schema": { "$ref": "AppPermissionsRecord" },
+      "description": "Parsed Android permissions and risk classifications."
+    },
+    "/app_assets/{assetId}": {
+      "schema": { "$ref": "AppAssetRecord" },
+      "description": "Store graphics assets generated, extracted, or uploaded manually."
+    },
+    "/security_reports/{reportId}": {
+      "schema": { "$ref": "SecurityReportRecord" },
+      "description": "Static security scan reports for uploaded APK/AAB files."
+    },
+    "/store_requirements/{reqId}": {
+      "schema": { "$ref": "StoreRequirementRecord" },
+      "description": "Per-store requirements checklist snapshots."
+    },
+    "/publishing_packages/{packageId}": {
+      "schema": { "$ref": "PublishingPackageRecord" },
+      "description": "Prepared store submission package metadata."
+    },
+    "/publishing_jobs/{jobId}": {
+      "schema": { "$ref": "PublishingJobRecord" },
+      "description": "Automation pipeline execution logs and step progress."
+    },
+    "/store_submissions/{submissionId}": {
+      "schema": { "$ref": "StoreSubmissionRecord" },
+      "description": "Multi-store submission status tracking and published URLs."
+    },
+    "/publishing_history/{historyId}": {
+      "schema": { "$ref": "PublishingHistoryRecord" },
+      "description": "Immutable publishing audit log."
+    },
+    "/developer_profiles/{uid}": {
+      "schema": { "$ref": "DeveloperProfileExtended" },
+      "description": "Developer contact defaults for multi-store publishing."
     }
   }
 }
